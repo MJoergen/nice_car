@@ -2,7 +2,7 @@
 A car racing game for the NICE platform
 
 This brings to life the good old well-known and highly appreciated car racing games for the
-C64 and Amige (TODO: List some examples), as well as draw inspiration from the Need For Speed
+C64 and Amiga (TODO: List some examples), as well as draw inspiration from the Need For Speed
 series from EA games.
 
 Two questions to address:
