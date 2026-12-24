@@ -90,8 +90,18 @@ This fits the platform well:
   only by 2, so each object has a few pre-drawn sizes, chosen by its distance.
   128 sprites are enough for the car, the opponents, the traffic, and the roadside objects.
 
-True 3D with flat-shaded low-poly cars and track is possible later, at about 30 frames a second,
-if the frame budget allows it.
+### True 3D later
+
+A [prototype](bench/README.md#true-3d) draws a scene like those of the early Need For Speed games, of
+some 600 triangles. By its estimates, today's hardware can do one of these in software:
+
+- with textures, at 30 frames a second, with 10 to 25 % of the time left for the game;
+- flat-shaded, at 60 frames a second, with 30 to 38 % left.
+
+Textures at 60 need hardware in NiceMonMEGA65. An engine that only draws spans of pixels is not
+enough, as the processor would still take 80 to 99 % of the frame. It should do the perspective of
+the textures too, or draw whole triangles. So the track is best kept in world coordinates from the
+start, and then the physics and the tracks carry over from pseudo-3D to true 3D.
 
 ### Frame rate and tearing
 
