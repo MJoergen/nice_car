@@ -57,8 +57,8 @@ the MEGA65. From its [doc/SYSTEM.md](https://github.com/MJoergen/NiceMonMEGA65/b
 |---|---|
 | Bitmap mode | 320×256 pixels, one byte a pixel, 20480 words a picture |
 | Palette | 256 colors, each 24 bits (`0x00RRGGBB`) |
-| Sprites | 128 sprites of 32×32 pixels, 16 colors or 8 bits a pixel, over the bitmap |
-| CPU | NICE, 32 bits, 100 MHz: about 1.6 million cycles a frame at 60 frames a second |
+| Sprites | 128 sprites of 32×32 pixels, 16 colors or 8 bits a pixel, on a grid of 640×512 over the bitmap, magnified ×2 or mirrored by the hardware |
+| CPU | NICE, 32 bits, 100 MHz: about 1.67 million cycles a frame at 60 frames a second |
 | FPU | binary64, `MUL` about 15 cycles, `DIV` and `SQRT` about 40, plus the accesses |
 | Frame counter | `0xFFFFFF10`, about 60 a second, counted at the start of the vertical blank |
 | Input | `KEY(N)` in BASIC, the keyboard's state, so more keys can be held at once |
@@ -79,15 +79,16 @@ curvature, its slope, and what stands beside it.
 This fits the platform well:
 
 - Each row of the bitmap is one color for the grass, the edge of the road, the road itself, and
-  the lines, so a row is a few runs of words of the same value. A full screen is 20480 word
-  writes; at 10 to 20 cycles a word that is 0.2 to 0.4 million cycles, a quarter of the frame or
-  less.
+  the lines, so a row is a few runs of words of the same value. Drawing the whole picture takes
+  0.24 to 0.29 million cycles, 14 to 18 % of a frame, by the estimates of [bench](bench/README.md).
 - The stripes along the road, which give the sense of speed, cost nothing: the strips change
   color every few segments.
-- The sky and distant scenery are drawn once, and scroll sideways with the curves.
-- The cars, the trees, and the signs are sprites. A sprite is not scaled by the hardware, so each
-  object has a few pre-drawn sizes, chosen by its distance. 128 sprites are enough for the car,
-  the opponents, the traffic, and the roadside objects.
+- The sky and distant scenery are copied from a picture in the RAM, and scroll sideways with
+  the curves.
+- The cars, the trees, and the signs are sprites. Their pixels are half the size of the
+  bitmap's each way, so they carry the finest detail on the screen. The hardware scales a sprite
+  only by 2, so each object has a few pre-drawn sizes, chosen by its distance.
+  128 sprites are enough for the car, the opponents, the traffic, and the roadside objects.
 
 True 3D with flat-shaded low-poly cars and track is possible later, at about 30 frames a second,
 if the frame budget allows it.
@@ -96,12 +97,36 @@ if the frame budget allows it.
 
 The aim is 60 frames a second, with the physics run at a fixed step tied to the frame counter.
 
-A picture of the bitmap mode fits only once in the 32768 words of the screen's memory, so there
-is no double buffering. Ways to deal with that, to try in this order:
+A picture of the bitmap mode fits only once in the 32768 words of the screen's memory, so the
+display cannot switch between two whole pictures. It does not need to:
 
-1. Draw from the top while the display is in the vertical blank, and stay ahead of the beam.
-2. Draw only the rows that changed. The sky and the distant scenery change only on a curve.
-3. Accept some tearing at the bottom of the screen.
+1. Draw the picture in the RAM.
+2. Wait for the frame counter to change, at the start of the vertical blank.
+3. Write the positions of the sprites, and then copy the picture to the screen with
+   `nice_bitmap_copy`.
+
+The copy takes 0.85 ms, 5 % of a frame, and the display takes 16 ms to show the picture, so the copy
+stays ahead of the beam and nothing tears. The sprites must be written within some 0.6 ms of the
+count, before the display reads them, so they go first.
+
+By the [road benchmark](bench/README.md), drawing and copying take at most about 23 % of a frame, so
+60 whole frames a second fit, with some 1.29 million cycles left for the sprites, the physics, the
+opponents, and the sound. This is an estimate, still to be confirmed on a board.
+
+Two other ways were considered:
+
+- **Interlacing**, which draws every second row in each frame, as many games on the PlayStation 2
+  did. It would save only about a tenth of a frame. The display is not interlaced, so it shows
+  the rows of two moments together, and moving edges look like a comb. It may be worth another look
+  for textured 3D, where the pixels cost far more.
+- **Two pictures of the road alone.** The screen's memory holds 409 rows: 103 of a sky that both
+  share, and two roads of 153. A write of the display offset takes effect at once, also in the
+  middle of a frame, so a program could switch at the horizon. That saves the copy, but there is no
+  interrupt at a row, so the program must time the write itself.
+
+60 frames a second is the most that the display shows, and 320×256 the most that the bitmap mode
+has. More needs a change to the core: 320×512, for example, is 40960 words, more than the screen's
+memory has.
 
 The palette is 256 colors, so it is also used for effects that cost no drawing: night and dusk
 by changing the palette, and flashes when a car is hit.
@@ -163,7 +188,7 @@ To build in this order, each one a version that can be played:
 
 ## Open questions
 
-- C or assembly: C first, and assembly for the inner loop of the road renderer if needed.
-- How fast is a run of word writes to the screen's memory on the board? It decides how much of
-  the frame the road takes.
-- Whether 60 frames a second holds with many sprites, or whether 30 is the target.
+- Does the board confirm the estimates of the [road benchmark](bench/README.md)? By them, C is fast
+  enough for the road, with no assembly.
+- How much of a frame do many sprites take, with the choice of their sizes and the loading of their
+  images?
