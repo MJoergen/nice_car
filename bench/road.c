@@ -20,11 +20,8 @@
 // picture. With a wait, it shows the frames as a game would, and prints how
 // many frames of the display it missed. 0 frames then runs on and on.
 
-#include <stdint.h>
-#include <stdio.h>
+#include "common.h"
 
-#define W 320 // the columns
-#define H 256 // the rows
 #define HORIZON 100 // the row of the horizon on a flat road
 #define FOCAL 134 // the focal length in pixels, a view of 100 degrees
 #define SEG 200 // the length of a segment
@@ -34,24 +31,6 @@
 #define ROAD 1200 // half the width of the road
 #define PAN 512 // the width of the mountains, a power of 2
 #define PANH 32 // their height
-#define MOST 128 // the most frames of a run that measures
-#define DISPLAY_OFFSET 0xFFFFFF85u // NiceMonMEGA65's doc/SYSTEM.md, The screen
-
-#ifdef __wasm__
-#include <nice.h>
-__attribute__((import_module("nice"), import_name("poke"))) void poke(unsigned addr, unsigned v);
-#else
-// The native build has no counters and no screen, and checks the picture.
-#define NICE_SCREEN_MODE 0
-#define NICE_MODE_BITMAP 2
-#define NICE_PALETTE 0
-#define NICE_INSTR_LO 0
-static unsigned nice_peek(unsigned addr) { return (void)addr, 0; }
-static void nice_poke(unsigned addr, unsigned v) { (void)addr, (void)v; }
-static unsigned long long nice_cycles(void) { return 0; }
-static unsigned nice_frame_wait(void) { return 0; }
-static void nice_bitmap_copy(const void *f) { (void)f; }
-#endif
 
 // The colors: 0 to 15 are the sky from the top down, and the rest are here.
 enum { HAZE = 16, ROCK, SNOW, GRASS0, GRASS1, ROAD0, ROAD1, EDGE0, EDGE1, LINE, COLORS };
@@ -60,7 +39,6 @@ static const uint32_t colors[COLORS - 16] = {
     0x686868, 0x606060, 0xE0E0E0, 0xD02020, 0xF0F0F0,
 };
 
-static uint32_t frame[W * H / 4]; // the picture, 4 pixels to a word
 static uint32_t pan[PANH][PAN / 4]; // the mountains
 // The track: the turn of each segment, in 16ths, and its height.
 static int16_t curve[TRACK], height[TRACK];
@@ -202,73 +180,6 @@ static void draw(int pos, int field)
         sky_row(pixels + y * W, y, pos >> 7);
 }
 
-static uint32_t hash(void)
-{
-    uint32_t h = 0x811C9DC5u;
-    for (int i = 0; i < W * H / 4; i++)
-        h = (h ^ frame[i]) * 16777619u;
-    return h;
-}
-
-// Reads the next number of the console's line, or returns -1 at the end of
-// the line or of the input.
-static long number(void)
-{
-    static int ended;
-    int c;
-    long n = 0;
-    if (ended)
-        return -1;
-    while ((c = getchar()) == ' ')
-        ;
-    if (c < '0' || c > '9') {
-        ended = 1;
-        return -1;
-    }
-    for (; c >= '0' && c <= '9'; c = getchar())
-        n = n * 10 + (c - '0');
-    ended = c != ' ';
-    return n;
-}
-
-// The cycles of a phase. The reads of the instruction counter around it
-// mark the phase for nice_cpu's bench/pipecycles.py.
-#define PHASE(cycles, work)                               \
-    do {                                                  \
-        unsigned long long c0 = nice_cycles();            \
-        (void)nice_peek(NICE_INSTR_LO);                        \
-        work;                                             \
-        (void)nice_peek(NICE_INSTR_LO);                        \
-        cycles = (unsigned)(nice_cycles() - c0);          \
-    } while (0)
-
-// Shows the bitmap mode. Under the monitor, which may have scrolled the
-// text with the display offset, the picture needs the offset 0.
-static unsigned offset;
-static void show(void)
-{
-    for (int i = 0; i < COLORS; i++)
-        nice_poke(NICE_PALETTE + (unsigned)i, color(i));
-#ifdef MONITOR
-    offset = nice_peek(DISPLAY_OFFSET);
-    nice_poke(DISPLAY_OFFSET, 0);
-#endif
-    nice_poke(NICE_SCREEN_MODE, NICE_MODE_BITMAP);
-}
-
-// Shows the text again under the monitor, on a clear screen. A program on
-// its own leaves the picture, for niceemu --snap.
-static void hide(void)
-{
-#ifdef MONITOR
-    nice_poke(NICE_SCREEN_MODE, 0);
-    nice_poke(DISPLAY_OFFSET, offset);
-    putchar('\f');
-#else
-    (void)offset;
-#endif
-}
-
 int main(void)
 {
     // The results, which are printed once the text is shown again
@@ -281,6 +192,8 @@ int main(void)
         step = 20011;
     int pos = start < 0 ? 0 : (int)(start * step % (TRACK * SEG));
     setup();
+    for (int i = 0; i < COLORS; i++)
+        nice_poke(NICE_PALETTE + (unsigned)i, color(i));
     show();
     if (wait > 0) {
         unsigned first = 0, last = 0;

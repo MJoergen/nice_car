@@ -1,4 +1,13 @@
-# The road benchmark
+# The benchmarks
+
+- [The pseudo-3D road](#the-pseudo-3d-road), `road.c`: 60 frames a second fit easily.
+- [True 3D](#true-3d), `poly.c`: with textures at 30 frames a second, and flat-shaded at 60, in
+  software.
+
+Both are in C, and share `common.h`. All the cycles here are estimates of nice_cpu's model, and not
+measurements on a board.
+
+## The pseudo-3D road
 
 `road.c` draws the pseudo-3D road of the game, to find out how much of a frame it takes. It draws a
 whole picture of 320×256 pixels each frame: a sky, mountains that scroll, and a road of 200
@@ -7,9 +16,9 @@ picture to the screen. There are no sprites, no physics, and no sound in it.
 
 ![The slowest frame of the lap](road.png)
 
-## Results
+### Results
 
-These are estimates, not measurements on a board. They come from `make cycles`, which runs the
+The estimates come from `make cycles`, which runs the
 program in the emulator and puts its trace through `pipecycles.py`, nice_cpu's model of the
 pipelined core. The copy checks the model: it gives 84512 cycles, and nice_cpu's simulation of the
 core about 84540. A frame at 60 frames a second is 1666667 cycles at 100 MHz.
@@ -29,9 +38,54 @@ ran only on the five frames above.
 - **Interlacing saves little.** Drawing every second row saves 6 to 8 % of a frame, and copying
   only those rows would save about 2.5 % more. The projection of the segments is not halved.
 
+## True 3D
+
+`poly.c` is a prototype of true 3D, in the style of the early Need For Speed games. A frame is a road
+with its shoulders and barriers, the grass, buildings, and three cars: 420 to 730 triangles after
+those out of view are gone, and about 100000 pixels, 1.2 times the screen. The ground is drawn from
+far to near, so there is no depth buffer. There are no physics and no sound in it.
+
+![With textures, and flat](poly.png)
+
+### Results
+
+`make cycles-poly` estimates the phases of the fastest, the median, and the slowest of 64 frames
+along the track, by their instructions in the emulator:
+
+| Phase | Frame 26 | Frame 58 | Frame 14 |
+|---|---|---|---|
+| Transform: the corners to the screen | 181494 | 182747 | 182712 |
+| Setup: the polygons culled, clipped, and listed | 301314 | 301562 | 305488 |
+| Edges: the spans found, with their textures' places, but no pixel drawn | 850467 | 980007 | 1162324 |
+| Textured: the edges and the pixels | 1922608 | 2128459 | 2439731 |
+| Flat: the edges and the pixels, in one color a polygon | 473996 | 522346 | 595978 |
+| Copy | 84512 | 84512 | 84512 |
+
+A frame of the display is 1666667 cycles. So the ways to draw a whole frame take:
+
+| Way | Phases | Cycles | Frames a second | Of the time at that rate |
+|---|---|---|---|---|
+| Textured, in software | transform, setup, textured, copy | 2.49 to 3.01 million | 30 | 75 to 90 % |
+| Flat, in software | transform, setup, flat, copy | 1.04 to 1.17 million | 60 | 62 to 70 % |
+| Textured, with a span engine | transform, setup, edges | 1.33 to 1.65 million | 60 | 80 to 99 % |
+
+The last is for hardware that would draw a pixel a cycle beside the processor, straight into a second
+picture of the screen, so that there is no copy.
+
+- **Textured 3D runs at 30 frames a second with today's hardware**, but leaves only 10 to 25 % of the
+  time for the game.
+- **Flat-shaded 3D runs at 60**, with 30 to 38 % left.
+- **A plain span engine is not enough for 60.** It takes away the pixels, but the processor still
+  finds the places in the texture at both ends of each span, with divisions, and that is most of the
+  edges' phase: all of the flat phase, with its edges and its pixels, takes about half as long. So
+  hardware should do the perspective too, and better the whole triangle.
+- The textures are exact at the ends of a span and linear between them. On the ground that is right.
+  On a near wall the windows bend, as in the picture.
+- The C is not tuned. The setup still takes in polygons that a coarser test could drop.
+
 ## On the board
 
-`make` builds two programs:
+`make` builds two programs of each benchmark. For the road:
 
 - `build/road_mon.bin` runs from BASIC. Copy it to the folder `NICE` of the SD card, and type
   `LOAD "ROAD_MON.BIN"` and `SYS 0x40000`. It then waits for a line of input.
@@ -45,6 +99,15 @@ The line of input has up to four numbers, which the top of `road.c` explains:
 | `1 0 1601 20` | Measures frame 20 of the lap, the slowest |
 | `600 1 120` | Drives for 600 frames, 10 seconds, and prints how many frames of the display it missed: 0 is 60 frames a second |
 
+For the true 3D they are `build/poly_mon.bin` and `build/poly.bin`, and the lines are:
+
+| Line | What it does |
+|---|---|
+| (empty) | Measures 4 frames |
+| `1 0 6337 14` | Measures the slowest frame above |
+| `300 1 300` | Drives for 300 frames with textures: 599 of the display are 30 frames a second |
+| `600 1 150 0 1` | Drives for 600 frames, flat: 600 of the display are 60 frames a second |
+
 In the emulator a cycle is a step, and it runs slower than the board, so there the cycles are too
 few and frames are missed.
 
@@ -53,6 +116,7 @@ few and frames are missed.
 The Makefile needs [nice_cpu](https://github.com/MJoergen/nice_cpu), with its emulator built, in
 `NICE_CPU`; its top says what else.
 
-    make NICE_CPU=../../nice_cpu            # the two programs
-    make NICE_CPU=../../nice_cpu -j4 test   # 128 pictures, the emulator's against the PC's
-    make NICE_CPU=../../nice_cpu -j4 cycles # the table above
+    make NICE_CPU=../../nice_cpu                 # the programs
+    make NICE_CPU=../../nice_cpu -j4 test        # the emulator's pictures against the PC's
+    make NICE_CPU=../../nice_cpu -j4 cycles      # the table of the road
+    make NICE_CPU=../../nice_cpu -j3 cycles-poly # the table of true 3D, in a minute
