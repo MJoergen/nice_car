@@ -2,9 +2,168 @@
 A car racing game for the NICE platform
 
 This brings to life the good old well-known and highly appreciated car racing games for the
-C64 and Amiga (TODO: List some examples), as well as draw inspiration from the Need For Speed
-series from EA games.
+C64 and Amiga (see [Inspiration](#inspiration)), as well as draw inspiration from the Need For
+Speed series from EA games.
 
 Two questions to address:
 1. How to make the most out of the graphical capabilities of the NICE platform (resolution and frame rate).
 2. How to achieve good game play, and which features to support.
+
+The game is original: its own name, cars, tracks, and graphics. It takes the style and the
+feel of the games below, not their content.
+
+## Inspiration
+
+### Commodore 64
+
+| Game | Year | Style | What to learn from it |
+|---|---|---|---|
+| Pitstop II (Epyx) | 1984 | Pseudo-3D | Split-screen two players, pit stops |
+| Racing Destruction Set (EA) | 1985 | Isometric | Track editor, choice of vehicles |
+| Revs (Firebird) | 1986 | 3D | Simulation handling on a weak machine |
+| Buggy Boy (Elite) | 1987 | Pseudo-3D | Jumps, gates, a strong sense of speed |
+| Super Sprint (Electric Dreams) | 1987 | Top-down | Simple and fun on one screen |
+| Stunt Car Racer (MicroStyle) | 1989 | 3D polygons | Physics on bumpy, elevated tracks |
+| Chase H.Q. (Ocean) | 1989 | Pseudo-3D | Pursuit as a goal |
+| Lotus Esprit Turbo Challenge (Gremlin) | 1990 | Pseudo-3D | Split-screen road rendering |
+
+### Amiga
+
+| Game | Year | Style | What to learn from it |
+|---|---|---|---|
+| Indianapolis 500 (Papyrus/EA) | 1989 | 3D polygons | Early realistic handling |
+| Stunt Car Racer (MicroStyle) | 1989 | 3D polygons | Physics, two linked machines |
+| Super Cars II (Magnetic Fields) | 1991 | Top-down | Upgrades between races |
+| Lotus Turbo Challenge 2 (Magnetic Fields) | 1991 | Pseudo-3D | Fast road, hills, weather, split screen |
+| Formula One Grand Prix (MicroProse) | 1991 | 3D polygons | Handling, driving aids |
+| Jaguar XJ220 (Core Design) | 1992 | Pseudo-3D | World tour, track editor |
+| Micro Machines (Codemasters) | 1993 | Top-down | Multiplayer fun |
+| Skidmarks (Acid Software) | 1993 | Isometric | Four players |
+
+### Need For Speed
+
+The early Need For Speed games (1994 onward) are true 3D: the track, the scenery, and the cars
+are polygons, drawn from a camera that follows the car. Much of their feel comes from the
+handling, which sits between an arcade game and a simulation: the car has weight, it slides in a
+controlled way, and it is still easy to drive with keys. The tracks run through scenery, often
+from one point to another, with traffic and sometimes the police.
+
+## The platform
+
+The game runs under [NiceMonMEGA65](https://github.com/MJoergen/NiceMonMEGA65) V4.0 or later on
+the MEGA65. From its [doc/SYSTEM.md](https://github.com/MJoergen/NiceMonMEGA65/blob/main/doc/SYSTEM.md):
+
+| Resource | What it gives |
+|---|---|
+| Bitmap mode | 320×256 pixels, one byte a pixel, 20480 words a picture |
+| Palette | 256 colors, each 24 bits (`0x00RRGGBB`) |
+| Sprites | 128 sprites of 32×32 pixels, 16 colors or 8 bits a pixel, over the bitmap |
+| CPU | NICE, 32 bits, 100 MHz: about 1.6 million cycles a frame at 60 frames a second |
+| FPU | binary64, `MUL` about 15 cycles, `DIV` and `SQRT` about 40, plus the accesses |
+| Frame counter | `0xFFFFFF10`, about 60 a second, counted at the start of the vertical blank |
+| Input | `KEY(N)` in BASIC, the keyboard's state, so more keys can be held at once |
+| Sound | FM synthesizer and samples |
+
+The bitmap mode is not on the Nexys4DDR, so the game is for the MEGA65 only.
+
+## Graphics
+
+### Pseudo-3D first
+
+The road is drawn as horizontal strips, from the horizon down to the bottom of the screen. Each
+strip is a slice of the road at a distance `z`, and is drawn at the height `y = horizon + h / z`,
+where `h` is the height of the camera. A curve shifts each strip sideways by an amount that grows
+with the distance, and a hill moves the horizon. The road is a list of segments, each with its
+curvature, its slope, and what stands beside it.
+
+This fits the platform well:
+
+- Each row of the bitmap is one color for the grass, the edge of the road, the road itself, and
+  the lines, so a row is a few runs of words of the same value. A full screen is 20480 word
+  writes; at 10 to 20 cycles a word that is 0.2 to 0.4 million cycles, a quarter of the frame or
+  less.
+- The stripes along the road, which give the sense of speed, cost nothing: the strips change
+  color every few segments.
+- The sky and distant scenery are drawn once, and scroll sideways with the curves.
+- The cars, the trees, and the signs are sprites. A sprite is not scaled by the hardware, so each
+  object has a few pre-drawn sizes, chosen by its distance. 128 sprites are enough for the car,
+  the opponents, the traffic, and the roadside objects.
+
+True 3D with flat-shaded low-poly cars and track is possible later, at about 30 frames a second,
+if the frame budget allows it.
+
+### Frame rate and tearing
+
+The aim is 60 frames a second, with the physics run at a fixed step tied to the frame counter.
+
+A picture of the bitmap mode fits only once in the 32768 words of the screen's memory, so there
+is no double buffering. Ways to deal with that, to try in this order:
+
+1. Draw from the top while the display is in the vertical blank, and stay ahead of the beam.
+2. Draw only the rows that changed. The sky and the distant scenery change only on a curve.
+3. Accept some tearing at the bottom of the screen.
+
+The palette is 256 colors, so it is also used for effects that cost no drawing: night and dusk
+by changing the palette, and flashes when a car is hit.
+
+## Game play
+
+### The physics
+
+The handling gives most of the feel, so the physics are a real model in two dimensions, under the
+pseudo-3D picture. The car lives in world coordinates: a position, a heading, a velocity, and a
+rate of turn. The road is projected from there.
+
+The model has these parts, from the most to the least important:
+
+1. **Tires with slip angles.** The car is a "bicycle model": one wheel for the front axle and one
+   for the rear. Each tire's sideways force grows with its slip angle up to a peak, and falls off
+   beyond. The peak and the fall-off are what make a slide controllable. A small table gives the
+   force, in place of a tire formula.
+2. **Weight transfer.** Braking moves load to the front, which gets more grip, and lightens the
+   rear. Accelerating does the opposite. This gives the turn-in on the brakes, the oversteer when
+   lifting off, and the powerslide.
+3. **The engine and the gears.** A torque curve, the ratios of the gears, and an automatic gearbox
+   (a manual one as an option). The air drag grows with the square of the speed, so the top speed
+   follows from the power.
+4. **Driving aids**, which make it an arcade game and not a simulation:
+   - the steering is less sensitive at high speed;
+   - a damping of the rate of turn, which keeps the car stable;
+   - a little help with counter-steering;
+   - a handbrake, which takes grip from the rear, to swing the car into a corner.
+5. **The surface.** The grass beside the road has less grip and more drag.
+6. **Collisions** cost speed and turn the car, but do not end the race.
+
+The physics are computed in fixed point, such as 16.16, and not with the FPU. Integer operations
+are faster, and the result is the same in `niceemu` and on the board. The step is fixed: one or
+two steps a frame.
+
+### The sense of speed
+
+- A field of view somewhat wide.
+- Stripes and roadside objects that stream past.
+- A camera that lags behind the car and swings with it in a slide.
+- An engine sound whose pitch follows the revolutions, a sound for the tires when they slide.
+- A little shaking of the picture at high speed and off the road.
+
+### Features
+
+To build in this order, each one a version that can be played:
+
+1. One car, one track, alone against the clock. The physics and the road renderer.
+2. Opponents, driven by the computer, that follow a line along the road, with a little
+   rubber-banding so the race stays close.
+3. Several cars, with clearly different handling. Made-up cars, not real models.
+4. Traffic, in both directions.
+5. Several tracks: circuits, and tracks from one point to another through changing scenery.
+   Day, dusk, and night by the palette.
+6. A championship, with points over several races.
+7. Pursuit by the police.
+8. Two players on a split screen.
+
+## Open questions
+
+- C or assembly: C first, and assembly for the inner loop of the road renderer if needed.
+- How fast is a run of word writes to the screen's memory on the board? It decides how much of
+  the frame the road takes.
+- Whether 60 frames a second holds with many sprites, or whether 30 is the target.
