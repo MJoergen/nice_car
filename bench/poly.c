@@ -29,10 +29,22 @@
 // polygons in place of textures, for a run with a wait. An empty line gives
 // 4 frames far apart, and no wait. 0 frames with a wait runs on and on.
 
-#include "common.h"
+// Built with PORT, it draws the textures with the texture port (port.h), and
+// the phases are transform, setup, draw, and copy. With HIRES too, the
+// picture is 640 by 512 pixels of 16 colors, dithered.
 
-#define FOCAL 160 // the focal length in pixels: 90 degrees across
-#define HORIZON 104 // the row of the horizon
+#define MOST 64 // the most frames of a run that measures, a lap
+#include "common.h"
+#ifdef HIRES
+#include "dither.h"
+#endif
+#ifdef PORT
+#include "port.h"
+#endif
+
+#define FOCAL (W / 2) // the focal length in pixels: 90 degrees across
+#define HORIZON (H * 13 / 32) // the row of the horizon
+#define ROW (W / PACK * 4) // the bytes of a row
 #define M 256 // a meter
 #define NEAR (2 * M) // the near plane
 #define SEG (8 * M) // the length of a segment
@@ -51,6 +63,7 @@ enum {
     SKY, G0, G1, G2, G3, A0, A1, A2, WHITE, RED, C0, C1, C2, B0, B1, B2, WIN, LIT, ROOF,
     P0, P1, P2, P3, Q0, Q1, Q2, Q3, GLASS, GLASS2, TIRE, LAMP, YELLOW, BASES
 };
+#ifndef HIRES
 static const uint32_t base_colors[BASES] = {
     0x2860B8, 0x2C7A28, 0x348A30, 0x3C9636, 0x286E26, 0x5C5C60, 0x646468, 0x6C6C70,
     0xF0F0F0, 0xC82020, 0x9A9A96, 0xAAAAA6, 0x868682, 0x9C5038, 0xB06048, 0xC8B8A0,
@@ -58,6 +71,7 @@ static const uint32_t base_colors[BASES] = {
     0x143C98, 0x2050C0, 0x3870E0, 0x203040, 0x406080, 0x181818, 0xFF6040, 0xF0D020,
 };
 #define HAZE_COLOR 0xB8D0E8
+#endif
 
 // The textures, 64 by 64 texels of a base color
 enum { FLAT, T_ROAD, T_GRASS, T_SHOULDER, T_WALL, T_HOUSE, TEXTURES };
@@ -436,7 +450,7 @@ static void setup_all(int pos)
 // engine would be in the I/O range; a store there takes about as long.
 static volatile uint32_t engine[8];
 
-enum { COUNT, ENGINE, TEXTURED, PLAIN };
+enum { COUNT, ENGINE, TEXTURED, PLAIN, PORTED };
 
 static inline void fill(uint8_t *p, int n, uint32_t c)
 {
@@ -552,11 +566,14 @@ INLINE void draw_poly(int kind, const poly *q, int textured)
         return;
     const uint8_t *s = tex[q->tex];
     int color = q->tex ? plain[q->tex] | q->color : q->color;
-    uint8_t *row = (uint8_t *)frame + y * W;
+    uint8_t *row = (uint8_t *)frame + y * ROW;
+#ifdef PORT
+    const int go = q->tex << 8 | q->color | (PACK == 4 ? 1 << 16 : 0);
+#endif
     edge l, r;
     int li = top, ri = top;
     l.end = r.end = y; // so the first row starts both
-    for (; y < end; y++, row += W) {
+    for (; y < end; y++, row += ROW) {
         while (l.end <= y) { // the left edges go up in a clockwise polygon
             int j = li == 0 ? n - 1 : li - 1;
             l.end = ceil16(p[j].y);
@@ -581,6 +598,17 @@ INLINE void draw_poly(int kind, const poly *q, int textured)
         if (x1 > W)
             x1 = W;
         if (x0 < x1) {
+#ifdef PORT
+            if (kind == PORTED) {
+                if (textured) {
+                    port_set(0, (uint32_t)ceil16(r.x) << 16 | (left & 0xFFFF));
+                    port_set(1, l.iz), port_set(2, l.uz), port_set(3, l.vz);
+                    port_set(4, r.iz), port_set(5, r.uz), port_set(6, r.vz);
+                    port_set(7, go | (y & 3) << 12);
+                }
+                port_span((uint32_t *)(void *)row, x0, x1, textured, tint[color][y & 3]);
+            } else
+#endif
             if (textured) {
                 // u and v at both ends, in 1/1024 texels
                 int32_t wide = ceil16(r.x) - left;
@@ -625,9 +653,15 @@ INLINE void draw_poly(int kind, const poly *q, int textured)
 static inline void raster(int kind)
 {
     // The hills may leave some rows below the horizon to the sky
-    for (int y = 0; y < HORIZON + 24; y++)
-        flat_span(kind, (uint8_t *)frame + y * W, W,
-                  SKY | (y < HORIZON ? y * 8 / HORIZON : 7) << 5);
+    for (int y = 0; y < HORIZON + H * 3 / 32; y++) {
+        int color = SKY | (y < HORIZON ? y * 8 / HORIZON : 7) << 5;
+#ifdef PORT
+        if (kind == PORTED)
+            port_span(frame + y * (W / PACK), 0, W, 0, tint[color][y & 3]);
+        else
+#endif
+            flat_span(kind, (uint8_t *)frame + y * ROW, W, color);
+    }
     for (int i = 0; i < npolys; i++) {
         if (kind != PLAIN && polys[i].tex)
             draw_poly(kind, &polys[i], 1);
@@ -637,9 +671,13 @@ static inline void raster(int kind)
 }
 
 __attribute__((noinline)) static void raster_count(void) { raster(COUNT); }
+#ifdef PORT
+__attribute__((noinline)) static void raster_port(void) { raster(PORTED); }
+#else
 __attribute__((noinline)) static void raster_engine(void) { raster(ENGINE); }
 __attribute__((noinline)) static void raster_textured(void) { raster(TEXTURED); }
 __attribute__((noinline)) static void raster_plain(void) { raster(PLAIN); }
+#endif
 
 int main(void)
 {
@@ -656,7 +694,20 @@ int main(void)
     if (step < 0)
         step = 100003;
     int pos = start_frame < 0 ? 0 : (int)((long long)start_frame * step % lap);
+#ifdef PORT
+    if (!port_there()) {
+        printf("the system has no texture port\n");
+        return 0;
+    }
+#endif
     setup();
+#ifdef PORT
+    port_setup(tex[0], sizeof tex);
+#endif
+#ifdef HIRES
+    for (int i = 0; i < 16; i++)
+        nice_poke(NICE_PALETTE + (unsigned)i, dither_colors[i]);
+#else
     for (int i = 0; i < 256; i++) {
         uint32_t c = 0, a = base_colors[i & 31];
         for (int s = 0; s < 24; s += 8) {
@@ -665,16 +716,22 @@ int main(void)
         }
         nice_poke(NICE_PALETTE + (unsigned)i, c);
     }
+#endif
     show();
     if (wait > 0) {
         unsigned first = 0, last = 0;
         for (long f = 0; frames == 0 || f < frames; f++) {
             transform_all(pos);
             setup_all(pos);
+#ifdef PORT
+            raster_port();
+            (void)plain;
+#else
             if (plain)
                 raster_plain();
             else
                 raster_textured();
+#endif
             last = nice_frame_wait();
             if (f == 0)
                 first = last;
@@ -691,10 +748,14 @@ int main(void)
     for (long f = 0; f < frames; f++) {
         PHASE(res[f].transform, transform_all(pos));
         PHASE(res[f].setup, setup_all(pos));
+#ifdef PORT
+        PHASE(res[f].textured, raster_port());
+#else
         PHASE(res[f].edges, raster_engine());
         PHASE(res[f].flat, raster_plain());
         res[f].hash_flat = hash();
         PHASE(res[f].textured, raster_textured());
+#endif
         PHASE(res[f].copy, copy());
         res[f].hash = hash();
         count.spans = count.pixels = 0;
@@ -709,10 +770,16 @@ int main(void)
     for (long f = 0; f < frames; f++) {
         printf("frame %ld: polygons %d, triangles %d, spans %d, pixels %d\n", f, res[f].polys,
                res[f].triangles, res[f].spans, res[f].pixels);
+#ifdef PORT
+        printf(" transform %u, setup %u, draw %u, copy %u\n", res[f].transform, res[f].setup,
+               res[f].textured, res[f].copy);
+        printf(" hash %08X\n", res[f].hash);
+#else
         printf(" transform %u, setup %u, edges %u, flat %u, textured %u, copy %u\n",
                res[f].transform, res[f].setup, res[f].edges, res[f].flat, res[f].textured,
                res[f].copy);
         printf(" hash %08X %08X\n", res[f].hash, res[f].hash_flat);
+#endif
     }
     check();
     return 0;

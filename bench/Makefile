@@ -1,6 +1,7 @@
 # Builds and runs the benchmarks (README.md): road, the pseudo-3D road,
 # hires, the same in the proposed high-resolution mode, and poly, the
-# prototype of true 3D.
+# prototype of true 3D. port320 and port640 are poly with the proposed
+# texture port (../doc/TEXTURE_PORT.md), at 320 by 256 and 640 by 512 pixels.
 #
 # make              builds build/road.bin, build/hires.bin, and
 #                   build/poly.bin, programs on their own at 0, and each
@@ -12,7 +13,11 @@
 #                   nice_cpu's model of the pipelined core, and
 #                   make cycles-hires those of hires
 # make cycles-poly  the same of poly, which takes a minute with -j3
-# make window       drives in niceemu --window, and make window-poly in 3D
+# make test-port    the same as test for port320 and port640, and
+#                   make cycles-port as cycles-poly. They need a nice_cpu with
+#                   nice_cpu.patch, which README.md explains.
+# make window       drives in niceemu --window, and make window-poly in 3D,
+#                   or with the patch make window-port
 #
 # Needs nice_cpu (https://github.com/MJoergen/nice_cpu), in NICE_CPU, with
 # its emulator built (make -C $NICE_CPU/emulator build), clang with the
@@ -43,7 +48,8 @@ POLY_LAP    = 6337
 POLY_PARTS  = 0 16 32 48
 POLY_FRAMES = 26 58 14
 
-PROGRAMS = road hires poly
+PORTS    = port320 port640
+PROGRAMS = road hires poly $(PORTS)
 
 all: $(PROGRAMS:%=$(BUILD)/%.bin) $(PROGRAMS:%=$(BUILD)/%_mon.bin)
 
@@ -52,14 +58,21 @@ $(BUILD)/road.bin $(BUILD)/road_mon.bin: MEMORY = 131072
 $(BUILD)/hires.bin $(BUILD)/hires_mon.bin: MEMORY = 262144
 $(BUILD)/poly.bin $(BUILD)/poly_mon.bin: MEMORY = 327680
 
+$(BUILD)/port320.bin $(BUILD)/port320_mon.bin: MEMORY = 327680
+$(BUILD)/port640.bin $(BUILD)/port640_mon.bin: MEMORY = 393216
+
 # hires is road.c too, with a copy of its own
 $(PROGRAMS:%=$(BUILD)/%.bin) $(PROGRAMS:%=$(BUILD)/%_mon.bin): OPTIONS =
 $(BUILD)/hires.bin $(BUILD)/hires_mon.bin: OPTIONS = -D HIRES --asm copy.nasm
 $(BUILD)/hires.native: DEFINES = -DHIRES
-HEADERS = common.h pixels4.h pixels8.h
+$(BUILD)/port320.bin $(BUILD)/port320_mon.bin: OPTIONS = -D PORT
+$(BUILD)/port320.native: DEFINES = -DPORT
+$(BUILD)/port640.bin $(BUILD)/port640_mon.bin: OPTIONS = -D PORT -D HIRES --asm copy.nasm
+$(BUILD)/port640.native: DEFINES = -DPORT -DHIRES
+HEADERS = common.h pixels4.h pixels8.h port.h dither.h
 
 .SECONDEXPANSION:
-SOURCE = $(if $(filter hires,$*),road,$*).c
+SOURCE = $(if $(filter hires,$*),road,$(if $(filter port%,$*),poly,$*)).c
 
 $(PROGRAMS:%=$(BUILD)/%.bin): $(BUILD)/%.bin: $$(SOURCE) $(HEADERS) copy.nasm | $(BUILD)
 	$(NICEBUILD) $(OPTIONS) -o $@ $<
@@ -105,6 +118,19 @@ $(POLY_PARTS:%=test-poly-%): test-poly-%: $(BUILD)/poly.bin $(BUILD)/poly.native
 	@grep -o 'hash .*' $(BUILD)/poly$*.emu | cmp - $(BUILD)/poly$*.want
 	@echo "poly, frames $* on: 32 pictures match"
 
+PORT_TESTS = $(foreach p,$(PORTS),$(POLY_PARTS:%=test-$(p)-%))
+$(PORT_TESTS): test-%: $$(BUILD)/$$(firstword $$(subst -, ,$$*)).bin $$(BUILD)/$$(firstword $$(subst -, ,$$*)).native
+	@echo "16 0 $(POLY_LAP) $(lastword $(subst -, ,$*))" > $(BUILD)/$*.in
+	@$(word 2,$^) < $(BUILD)/$*.in > $(BUILD)/$*.native
+	@$(EMU) --input $(BUILD)/$*.in $< > $(BUILD)/$*.emu
+	@grep -o 'hash .*' $(BUILD)/$*.native > $(BUILD)/$*.want
+	@test $$(wc -l < $(BUILD)/$*.want) -eq 16
+	@grep -o 'hash .*' $(BUILD)/$*.emu | cmp - $(BUILD)/$*.want
+	@! grep -E "wrong|no mode" $(BUILD)/$*.emu
+	@echo "$*: 16 pictures match"
+
+test-port: $(PORT_TESTS)
+
 test: $(PARTS:%=test-road-%) $(PARTS:%=test-hires-%) $(POLY_PARTS:%=test-poly-%)
 
 # The three phases that the model lists are, in order, every second row,
@@ -141,6 +167,17 @@ $(POLY_FRAMES:%=cycles-poly-%): cycles-poly-%: $(BUILD)/poly.bin
 
 cycles-poly: $(POLY_FRAMES:%=cycles-poly-%)
 
+PORT_CYCLES = $(foreach p,$(PORTS),$(POLY_FRAMES:%=cycles-$(p)-%))
+$(PORT_CYCLES): cycles-%: $$(BUILD)/$$(firstword $$(subst -, ,$$*)).bin
+	@echo "1 0 $(POLY_LAP) $(lastword $(subst -, ,$*))" > $(BUILD)/c-$*.in
+	@$(EMU) --trace --input $(BUILD)/c-$*.in $< | \
+	  $(MODEL) --phases 4 --bin $< /dev/stdin > $(BUILD)/c-$*.model
+	@awk '/^  phase  / { on = 1; next } on && n < 4 { c[++n] = $$3 } \
+	  END { printf "$*: transform %d, setup %d, draw %d, copy %d: %.1f %% of a frame\n", \
+	        c[1], c[2], c[3], c[4], (c[1] + c[2] + c[3] + c[4]) * 60 / 1e6 }' $(BUILD)/c-$*.model
+
+cycles-port: $(PORT_CYCLES)
+
 window: $(BUILD)/road.bin
 	@echo "0 1 120" > $(BUILD)/window.in
 	$(EMU) --window --input $(BUILD)/window.in $<
@@ -149,7 +186,12 @@ window-poly: $(BUILD)/poly.bin
 	@echo "0 1 300" > $(BUILD)/window.in
 	$(EMU) --window --input $(BUILD)/window.in $<
 
+window-port: $(BUILD)/port640.bin
+	@echo "0 1 300" > $(BUILD)/window.in
+	$(EMU) --window --input $(BUILD)/window.in $<
+
 .PHONY: all test cycles cycles-hires cycles-poly window window-poly \
+        test-port cycles-port window-port $(PORT_TESTS) $(PORT_CYCLES) \
         $(PARTS:%=test-road-%) $(FRAMES:%=cycles-road-%) \
         $(PARTS:%=test-hires-%) $(FRAMES:%=cycles-hires-%) \
         $(POLY_PARTS:%=test-poly-%) $(POLY_FRAMES:%=cycles-poly-%)
