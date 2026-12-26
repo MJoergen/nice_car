@@ -5,6 +5,8 @@
   pixels, in a mode that is only proposed yet.
 - [True 3D](#true-3d), `poly.c`: with textures at 30 frames a second, and flat-shaded at 60, in
   software.
+- [With the texture port](#with-the-texture-port), `poly.c` again: textures at 60 frames a second, or at
+  30 with 640×512 pixels, with a device that is only proposed yet.
 
 They are in C, and share `common.h`. All the cycles here are estimates of nice_cpu's model, and not
 measurements on a board.
@@ -112,6 +114,45 @@ picture of the screen, so that there is no copy.
   On a near wall the windows bend, as in the picture.
 - The C is not tuned. The setup still takes in polygons that a coarser test could drop.
 
+### With the texture port
+
+The [texture port](../doc/TEXTURE_PORT.md) is a proposed device that turns the two ends of a span into
+its pixels, in perspective. `port320.bin` and `port640.bin` are `poly.c` built to draw through it
+(`port.h`), at 320×256 pixels with 256 colors, and at 640×512 with 16.
+
+![The slowest frame with the port, at 320×256 and at 640×512](port.png)
+
+`make cycles-port` estimates the same three frames. The draw phase is the edges and the pixels, with the
+waits for the port:
+
+| Frame | Pixels | Transform | Setup | Draw | Copy | All | Of a frame at 60 | At 30 |
+|---|---|---|---|---|---|---|---|---|
+| 26 | 320×256 | 181494 | 301314 | 734611 | 84512 | 1301931 | 78 % | |
+| 58 | 320×256 | 182747 | 301562 | 810100 | 84512 | 1378921 | 83 % | |
+| 14 | 320×256 | 182712 | 305488 | 921985 | 84512 | 1494697 | 90 % | |
+| 26 | 640×512 | 181494 | 301356 | 1277632 | 169002 | 1929484 | 116 % | 58 % |
+| 58 | 640×512 | 182747 | 301541 | 1438312 | 169002 | 2091602 | 125 % | 63 % |
+| 14 | 640×512 | 182712 | 305488 | 1612479 | 169002 | 2269681 | 136 % | 68 % |
+
+- **Textures run at 60 frames a second at 320×256**, but leave only 10 to 22 % of the time for the game.
+- **At 640×512 they run at 30**, with 32 to 42 % left.
+- The perspective is right every 8 pixels, so the windows of the near wall do not bend, as they do in
+  software.
+- The 16 colors at 640×512 are those of `dither.py`, which writes `dither.h`. They want care: a color
+  without a near one among the 16 turns gray.
+- The timing of the port is an assumption, as there is no hardware of it yet.
+
+`nice_cpu.patch` adds to nice_cpu the port, the high-resolution mode, and the port's timing in
+`pipecycles.py`. It is an experiment for these benchmarks, made for nice_cpu's commit `452024b`:
+
+    git clone https://github.com/MJoergen/nice_cpu nice_cpu_port
+    git -C nice_cpu_port checkout 452024b
+    git -C nice_cpu_port apply ../nice_car/bench/nice_cpu.patch
+    make -C nice_cpu_port/emulator build
+
+`make test-port` compares the emulator's pictures of a lap with those of a model of the port in C,
+written from the document, for both sizes.
+
 ## On the board
 
 `make` builds two programs of each benchmark. For the road:
@@ -129,6 +170,8 @@ The line of input has up to four numbers, which the top of `road.c` explains:
 | `600 1 120` | Drives for 600 frames, 10 seconds, and prints how many frames of the display it missed: 0 is 60 frames a second |
 
 `build/hires_mon.bin` and `build/hires.bin` take the same lines as the road.
+
+The port's programs need the port, and without it only say that it is not there.
 
 For the true 3D they are `build/poly_mon.bin` and `build/poly.bin`, and the lines are:
 
@@ -152,3 +195,5 @@ The Makefile needs [nice_cpu](https://github.com/MJoergen/nice_cpu), with its em
     make NICE_CPU=../../nice_cpu -j4 cycles      # the table of the road
     make NICE_CPU=../../nice_cpu -j4 cycles-hires # that of the road in high resolution
     make NICE_CPU=../../nice_cpu -j3 cycles-poly # the table of true 3D, in a minute
+    make NICE_CPU=../../nice_cpu_port -j4 test-port   # the pictures with the texture port
+    make NICE_CPU=../../nice_cpu_port -j4 cycles-port # and the table

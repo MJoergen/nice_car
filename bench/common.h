@@ -19,7 +19,9 @@
 #define PACK 4
 #define MODE NICE_MODE_BITMAP
 #endif
+#ifndef MOST
 #define MOST 128 // the most frames of a run that measures
+#endif
 #define DISPLAY_OFFSET 0xFFFFFF85u // NiceMonMEGA65's doc/SYSTEM.md, The screen
 
 #ifdef __wasm__
@@ -94,10 +96,22 @@ static void show(void)
     shown = nice_peek(NICE_SCREEN_MODE) == MODE;
 }
 
+// Compares the screen with the picture, if the system has the mode. This
+// comes before hide, as the text goes over the picture.
+static int wrong;
+static void compare(void)
+{
+#ifdef __wasm__
+    for (unsigned i = 0; shown && i < W * H / PACK; i++)
+        wrong += nice_peek(NICE_SCREEN + i) != frame[i];
+#endif
+}
+
 // Shows the text again under the monitor, on a clear screen. A program on
 // its own leaves the picture, for niceemu --snap.
 static void hide(void)
 {
+    compare();
 #ifdef MONITOR
     nice_poke(NICE_SCREEN_MODE, 0);
     nice_poke(DISPLAY_OFFSET, offset);
@@ -127,16 +141,11 @@ static void copy(void)
 static void copy(void) { nice_bitmap_copy(frame); }
 #endif
 
-// Compares the screen with the picture, if the system has the mode.
+// Says what compare found.
 static void check(void)
 {
-#ifdef __wasm__
-    int n = 0;
-    for (unsigned i = 0; shown && i < W * H / PACK; i++)
-        n += nice_peek(NICE_SCREEN + i) != frame[i];
-    if (n)
-        printf("%d words of the screen are wrong\n", n);
-#endif
+    if (wrong)
+        printf("%d words of the screen are wrong\n", wrong);
     if (!shown)
         printf("the system has no mode %d, so no picture was shown\n", MODE);
 }

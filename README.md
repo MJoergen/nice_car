@@ -98,9 +98,10 @@ some 600 triangles. By its estimates, today's hardware can do one of these in so
 - with textures, at 30 frames a second, with 10 to 25 % of the time left for the game;
 - flat-shaded, at 60 frames a second, with 30 to 38 % left.
 
-Textures at 60 need hardware in NiceMonMEGA65. An engine that only draws spans of pixels is not
-enough, as the processor would still take 80 to 99 % of the frame. It should do the perspective of
-the textures too, or draw whole triangles. So the track is best kept in world coordinates from the
+Textures at 60 need hardware in NiceMonMEGA65. The proposal is a small
+[texture port](doc/TEXTURE_PORT.md): the processor writes the two ends of a row of a polygon, and reads
+back the pixels, in perspective. By the same estimates it gives 60 frames a second, with 10 to 22 % of
+the time left. The track is best kept in world coordinates from the
 start, and then the physics and the tracks carry over from pseudo-3D to true 3D.
 
 ### Frame rate and tearing
@@ -152,8 +153,10 @@ meets its timing with the mode.
 - Best would be both modes in one frame: the sky with 256 colors at 320×256, and from the horizon down
   the road at 640×512. The words of the two parts do not overlap. That needs a write of the mode word
   at the right row, by the program's own timing or, better, by the hardware.
-- True 3D stays at 320×256. With textures it would reach only some 12 to 15 frames a second at 640×512,
-  and 16 colors are too few for textures and haze.
+- True 3D with textures would reach only some 12 to 15 frames a second in software. With the
+  [texture port](doc/TEXTURE_PORT.md) it reaches 30, with 32 to 42 % of the time left. The port dithers,
+  and then 16 colors are enough for textures and haze, as the
+  [pictures](bench/README.md#with-the-texture-port) show.
 
 The palette is 256 colors, so it is also used for effects that cost no drawing: night and dusk
 by changing the palette, and flashes when a car is hit.

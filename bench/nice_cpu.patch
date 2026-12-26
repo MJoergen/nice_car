@@ -1,0 +1,525 @@
+diff --git a/bench/pipecycles.py b/bench/pipecycles.py
+index 3adb398..19dd90a 100644
+--- a/bench/pipecycles.py
++++ b/bench/pipecycles.py
+@@ -225,6 +225,12 @@ SQRT_STEPS = 32
+ # --fpu-long cycles: DIV, SQRT, ISQRT, FMOD, SCALE10, and DIGITS.
+ FPU_BASE = 0xFFFFFF88
+ FPU_CMD = 0xFFFFFF8C
++# The proposed texture port (nice_car's doc/TEXTURE_PORT.md): its first word,
++# which has the span's ends, and its last, which starts it and gives its
++# words. TEX_AHEAD is the words that it holds ready.
++TEX_X = 0xFFFFFF18
++TEX_GO = 0xFFFFFF1F
++TEX_AHEAD = 4
+ FPU_LONG = {0x13, 0x14, 0x1A, 0x1D, 0x39, 0x3A}
+ 
+ 
+@@ -243,6 +249,8 @@ def slave(addr: int) -> str:
+         return "mpu"
+     if addr >> 3 == FPU_BASE >> 3:
+         return "fpu"
++    if addr >> 3 == TEX_X >> 3:
++        return "tex"
+     if addr >> 4 == 0xFFFFFF40 >> 4:
+         return "perf"
+     if addr >> 6 == 0xFFFFFF40 >> 6 and (addr >> 4) & 3:
+@@ -452,7 +460,12 @@ class Model:
+                  div_skip: int = 8, shift_late: int = 1, shift_reg: int = 1,
+                  sum_wait: int = 1, dest_adjust: int = 1, read_late: int = 1,
+                  read_bus: int = 1, slave_gap: int = 1, fpu_op: int = 11,
+-                 fpu_long: int = 42) -> None:
++                 fpu_long: int = 42, tex_start: int = 40) -> None:
++        self.tex_start = tex_start
++        self.tex_ready: List[int] = []  # the cycle in which each word of the span is ready
++        self.tex_read: List[int] = []   # and that in which it was read
++        self.tex_pixels = (8, 8)        # the pixels of its first word, and of the others
++        self.tex_wait = 0
+         self.mem = mem
+         self.bp = max(2, ibuf // 2)
+         self.flush, self.early, self.agen = flush, early, agen
+@@ -634,6 +647,11 @@ class Model:
+                     unit = MPU_RESULTS.get(a)
+                     if unit is not None and self.mpu_ready[unit] > acc:
+                         acc = self.mpu_ready[unit]
++                    if a == TEX_GO:
++                        ready = self.tex_take(acc)
++                        self.tex_wait += max(0, ready - acc)
++                        acc = max(acc, ready)
++                        self.tex_read.append(acc)
+                     fpu = slave(a) == "fpu"
+                     ack = acc
+                     if fpu:
+@@ -750,6 +768,8 @@ class Model:
+                 if addr in self.mpu_ops:
+                     self.mpu_ops[addr] = val
+                     self.mpu_write(addr, self.last_bus)
++                elif addr == TEX_GO:
++                    self.tex_go(val, self.last_bus)
+                 elif addr == FPU_CMD:
+                     self.fpu_ready = self.fpu_cmd_at + fpu_cycles(val, self.fpu_op, self.fpu_long)
+         nxt = (pc + info.words) & 0xFFFFFFFF
+@@ -803,6 +823,30 @@ class Model:
+                                                          self.div_skip)
+             self.mpu_ready["sqrt"] = t + 2 + SQRT_STEPS
+ 
++    def tex_go(self, go: int, t: int) -> None:
++        """A write of GO, accepted in cycle t, starts a span of the texture
++        port: its first pixel comes --tex-start cycles later, or 24 more
++        when 1 / its width is not in the port's table, and then one a
++        cycle."""
++        x = self.mem.get(TEX_X, 0)
++        left, right = (((v & 0xFFFF) ^ 0x8000) - 0x8000 for v in (x, x >> 16))
++        size = 4 if go & 0x10000 else 8
++        self.tex_pixels = (size - max(left, 0) % size, size)
++        self.tex_ready = [t + self.tex_start + (24 if right - left > 1023 else 0)
++                          + self.tex_pixels[0]]
++        self.tex_read = []
++
++    def tex_take(self, acc: int) -> int:
++        """The cycle in which the next word of the span is ready."""
++        k, r = len(self.tex_read), self.tex_ready
++        if not r:
++            return acc
++        while len(r) <= k:
++            n = len(r)
++            free = self.tex_read[n - TEX_AHEAD] if n >= TEX_AHEAD else 0
++            r.append(max(r[-1], free) + self.tex_pixels[1])
++        return r[k]
++
+     def restart_after(self, t: int, tag: str) -> None:
+         self.ftimes = []
+         self.leave = []
+@@ -1639,6 +1683,9 @@ def parser() -> argparse.ArgumentParser:
+     ap.add_argument("--fpu-op", type=int, default=11, metavar="N",
+                     help="cycles the FPU is busy with a command other than a stack command or "
+                          "one of --fpu-long (11)")
++    ap.add_argument("--tex-start", type=int, default=40, metavar="N",
++                    help="cycles from the start of a span of the texture port to its\n"
++                         "first pixel (40)")
+     ap.add_argument("--fpu-long", type=int, default=42, metavar="N",
+                     help="cycles the FPU is busy with DIV, SQRT, ISQRT, FMOD, SCALE10, or "
+                          "DIGITS (42)")
+@@ -1662,7 +1709,7 @@ def model(a: argparse.Namespace, mem: Dict[int, int]) -> Model:
+     """The model with the times of the options."""
+     return Model(mem, a.ibuf, a.flush, a.early, a.agen, a.sidefx_fast, a.mul,
+                  a.div_skip, a.shift_late, a.shift_reg, a.sum_wait, a.dest_adjust, a.read_late,
+-                 a.read_bus, a.slave_gap, a.fpu_op, a.fpu_long)
++                 a.read_bus, a.slave_gap, a.fpu_op, a.fpu_long, a.tex_start)
+ 
+ 
+ def main() -> None:
+diff --git a/emulator/src/cpu.zig b/emulator/src/cpu.zig
+index c7ad530..f37cb26 100644
+--- a/emulator/src/cpu.zig
++++ b/emulator/src/cpu.zig
+@@ -5,6 +5,7 @@ const std = @import("std");
+ const font = @import("font.zig");
+ const eth_zig = @import("eth.zig");
+ const fpu_zig = @import("fpu.zig");
++const tex_zig = @import("tex.zig");
+ const opm_zig = @import("opm.zig");
+ const pcm_zig = @import("pcm.zig");
+ 
+@@ -58,6 +59,8 @@ pub const screen_mode: u32 = 0xFFFF_FF87;
+ pub const mode_text: u32 = 0;
+ pub const mode_chunky: u32 = 1;
+ pub const mode_bitmap: u32 = 2;
++/// 640×512 pixels of 4 bits (nice_cpu issue 259, a proposal)
++pub const mode_hires: u32 = 3;
+ pub const mode_sprites: u32 = 0x100;
+ pub const mode_attrs: u32 = 0x200;
+ 
+@@ -65,7 +68,7 @@ pub const mode_attrs: u32 = 0x200;
+ /// without the sprites and the attributes. With `--no-screen-mode` the
+ /// word may hold any value.
+ fn isMode(word: u32) bool {
+-    return word & ~(mode_sprites | mode_attrs) <= mode_bitmap;
++    return word & ~(mode_sprites | mode_attrs) <= mode_hires;
+ }
+ 
+ /// The mode of a mode word, bits 7..0, or the text for a word that is no
+@@ -1041,6 +1044,8 @@ pub const Cpu = struct {
+     /// When false, the eight words of the FPU are ordinary memory
+     /// (`--no-fpu`).
+     fpu_enabled: bool,
++    /// The texture port at `tex_zig.base` (a proposal).
++    tex: tex_zig.Port,
+     /// The sound at `opm_zig.base` (DEVICES §12).
+     sound: opm_zig.Sound,
+     /// The sample player among the sound's words (DEVICES §12.7).
+@@ -1140,6 +1145,7 @@ pub const Cpu = struct {
+             .mpu = .{},
+             .fpu = .{},
+             .fpu_enabled = true,
++            .tex = .{},
+             .sound = .{},
+             .pcm = .{},
+             .sound_enabled = true,
+@@ -1198,6 +1204,7 @@ pub const Cpu = struct {
+         self.time_skip = 0;
+         self.mpu = .{};
+         self.fpu = .{};
++        self.tex = .{};
+         self.perf = .{};
+         self.sound.reset();
+         self.pcm.reset();
+@@ -1374,6 +1381,7 @@ pub const Cpu = struct {
+         }
+         if (mpuWord(addr)) |i| return self.mpu.read(i);
+         if (self.fpuDevice(addr)) |i| return self.fpu.read(i);
++        if (tex_zig.word(addr)) |i| return self.tex.read(i, &self.mem);
+         if (self.soundDevice(addr)) |i| {
+             self.syncSound();
+             return self.readSound(i);
+@@ -1470,6 +1478,7 @@ pub const Cpu = struct {
+         if (mpuWord(addr)) |i| return self.mpu.read(i);
+         // A read of the FPU has no side effect, so it is its own peek.
+         if (self.fpuDevice(addr)) |i| return self.fpu.read(i);
++        if (tex_zig.word(addr)) |i| return self.tex.peek(i, &self.mem);
+         // The sound as far as it has computed: a peek takes no time.
+         if (self.soundDevice(addr)) |i| return self.readSound(i);
+         if (self.todDevice(addr)) |i| return self.tod.peek(i);
+@@ -1510,6 +1519,8 @@ pub const Cpu = struct {
+             self.mpu.write(i, value);
+         } else if (self.fpuDevice(addr)) |i| {
+             self.fpu.write(i, value);
++        } else if (tex_zig.word(addr)) |i| {
++            self.tex.write(i, value);
+         } else if (self.soundDevice(addr)) |i| {
+             // The time up to the write passes at the rate before it.
+             self.syncSound();
+@@ -3527,7 +3538,7 @@ test "the mode word keeps the modes there are, and writes 0 for others (DEVICES
+     try testing.expect(!spritesShown(0x1_0101));
+     try testing.expect(!attrsShown(0x1_0200));
+     try testing.expect(!attrsShown(0x203));
+-    for ([_]u32{ 3, 0x103, 0x203, 0x303, 0x400, 0x401, 0x1_0100, 0x1_0200, 0xFFFF_FFFF }) |v| {
++    for ([_]u32{ 4, 0x104, 0x204, 0x304, 0x400, 0x401, 0x1_0100, 0x1_0200, 0xFFFF_FFFF }) |v| {
+         try cpu.write(screen_mode, mode_chunky);
+         try cpu.write(screen_mode, v);
+         try testing.expectEqual(mode_text, cpu.read(screen_mode));
+@@ -3614,7 +3625,7 @@ test "without the fonts, their words are memory (--no-font)" {
+     try testing.expectEqual(0x1234_5678, cpu.read(a + 6));
+     try cpu.write(font_ram, 0xFFFF_8001);
+     try testing.expectEqual(0xFFFF_8001, cpu.read(font_ram));
+-    try cpu.write(screen_mode, 3);
++    try cpu.write(screen_mode, 4);
+     try testing.expectEqual(mode_text, cpu.read(screen_mode));
+     var words: [2]u32 = undefined;
+     cpu.mem.peekWords(font_rom + 32 * 0x41 + 5, &words);
+diff --git a/emulator/src/frame.zig b/emulator/src/frame.zig
+index e5d6b7b..cfff140 100644
+--- a/emulator/src/frame.zig
++++ b/emulator/src/frame.zig
+@@ -31,6 +31,15 @@ pub const bitmap_cols = 320;
+ pub const bitmap_rows = 256;
+ pub const bitmap_row_words = bitmap_cols / 4;
+ pub const bitmap_block = width / bitmap_cols;
++
++/// The high-resolution mode (nice_cpu issue 259, a proposal): 640×512
++/// pixels of 4 bits, 8 to a word, the leftmost in bits 3..0, each a block of
++/// 2×2 pixels of the frame, in the first 16 colors of the palette.
++pub const hires_cols = 640;
++pub const hires_rows = 512;
++pub const hires_row_words = hires_cols / 8;
++pub const hires_words = hires_row_words * hires_rows;
++pub const hires_block = width / hires_cols;
+ comptime {
+     std.debug.assert(block * pixel_cols == width and block * pixel_rows == height);
+     std.debug.assert(block * size_2004.pixel_rows == size_2004.height());
+@@ -230,7 +239,7 @@ const Look = enum(u2) { none, full, small };
+ const Style = packed struct(u2) { attrs: bool, hidden: bool };
+ 
+ /// What the frame shows: nothing yet, or a mode of the mode word.
+-const Shown = enum { none, text, chunky, bitmap };
++const Shown = enum { none, text, chunky, bitmap, hires };
+ 
+ pub const Frame = struct {
+     /// The pixels of the window, `width` per line, the top line first.
+@@ -253,7 +262,7 @@ pub const Frame = struct {
+     /// In the chunky mode, the color of each pixel, bits 31..20 of its
+     /// word, shifted down, and all ones before its first draw. In the
+     /// bitmap mode, each word that it shows.
+-    shown_pixels: [pixels]u32,
++    shown_pixels: [hires_words]u32,
+     /// The palette of the last draw of the bitmap mode. A change draws
+     /// every pixel.
+     shown_palette: [256]u32,
+@@ -335,6 +344,13 @@ pub const Frame = struct {
+             cpu.mem.peekWords(cpu_.palette, &pal);
+             return self.drawBitmap(&px, &pal);
+         }
++        if (mode == cpu_.mode_hires) {
++            var px: [hires_words]u32 = @splat(0);
++            cpu.mem.peekWords(base, px[0 .. 2 * size.bitmap_rows * hires_row_words]);
++            var pal: [cpu_.palette_words]u32 = undefined;
++            cpu.mem.peekWords(cpu_.palette, &pal);
++            return self.drawHires(&px, &pal);
++        }
+         var glyphs: Glyphs = undefined;
+         var words: [cells]u32 = @splat(0);
+         for (words[0 .. size.rows * cols], 0..) |*w, i| w.* = cpu.peek(base +% @as(u32, @intCast(i)));
+@@ -441,7 +457,7 @@ pub const Frame = struct {
+             self.shown_pixels = @splat(std.math.maxInt(u32));
+         }
+         var changed = false;
+-        for (words, &self.shown_pixels, 0..) |w, *shown, i| {
++        for (words, self.shown_pixels[0..pixels], 0..) |w, *shown, i| {
+             const color = w >> 20;
+             if (color == shown.*) continue;
+             shown.* = color;
+@@ -466,7 +482,7 @@ pub const Frame = struct {
+         self.mode = .bitmap;
+         self.shown_palette = pal.*;
+         var changed = false;
+-        for (words, &self.shown_pixels, 0..) |w, *shown, i| {
++        for (words, self.shown_pixels[0..pixels], 0..) |w, *shown, i| {
+             if (!all and w == shown.*) continue;
+             shown.* = w;
+             const y0 = i / bitmap_row_words * bitmap_block;
+@@ -484,6 +500,30 @@ pub const Frame = struct {
+         return changed;
+     }
+ 
++    /// The same for the words of the high-resolution mode.
++    pub fn drawHires(self: *Frame, words: *const [hires_words]u32, pal: *const [256]u32) bool {
++        const all = self.mode != .hires or !std.mem.eql(u32, pal, &self.shown_palette);
++        self.mode = .hires;
++        self.shown_palette = pal.*;
++        var changed = false;
++        for (words, &self.shown_pixels, 0..) |w, *shown, i| {
++            if (!all and w == shown.*) continue;
++            shown.* = w;
++            const y0 = i / hires_row_words * hires_block;
++            for (0..8) |b| {
++                const v: u4 = @truncate(w >> @intCast(4 * b));
++                const p = pixel(paletteColor(pal[v]));
++                const x0 = (i % hires_row_words * 8 + b) * hires_block;
++                for (0..hires_block) |y| {
++                    @memset(self.pixels[(y0 + y) * width + x0 ..][0..hires_block], p);
++                    @memset(self.fg[(y0 + y) * width + x0 ..][0..hires_block], v != 0);
++                }
++            }
++            changed = true;
++        }
++        return changed;
++    }
++
+     /// Draw one cell. With the attributes, the underline adds to the
+     /// glyph, and a cell in the off half of its blink has none. The cursor
+     /// then swaps the colors of its lines, and the pixels of the glyph and
+diff --git a/emulator/src/main.zig b/emulator/src/main.zig
+index d4e43f9..229be86 100644
+--- a/emulator/src/main.zig
++++ b/emulator/src/main.zig
+@@ -9,6 +9,7 @@ const sector_bytes = @import("cpu.zig").sector_bytes;
+ const screen_mode = @import("cpu.zig").screen_mode;
+ const mode_chunky = @import("cpu.zig").mode_chunky;
+ const mode_bitmap = @import("cpu.zig").mode_bitmap;
++const mode_hires = @import("cpu.zig").mode_hires;
+ const modeOf = @import("cpu.zig").modeOf;
+ const attrsShown = @import("cpu.zig").attrsShown;
+ const palette = @import("cpu.zig").palette;
+@@ -1576,6 +1577,7 @@ fn printScreen(out: *std.Io.Writer, cpu: *const Cpu, base: u32, size: frame.Size
+     switch (modeOf(mode_word)) {
+         mode_chunky => return printChunky(out, cpu, base, size, color),
+         mode_bitmap => return printBitmap(out, cpu, base, size, color),
++        mode_hires => return out.print("Screen: 640x{d} pixels\n", .{2 * size.bitmap_rows}),
+         else => {},
+     }
+     var words: [frame.rows][frame.cols]u32 = undefined;
+diff --git a/emulator/src/tex.zig b/emulator/src/tex.zig
+new file mode 100644
+index 0000000..dcfab55
+--- /dev/null
++++ b/emulator/src/tex.zig
+@@ -0,0 +1,189 @@
++//! The texture port: a proposed device, specified in nice_car's
++//! doc/TEXTURE_PORT.md. A program writes the two ends of a span of pixels,
++//! and reads the span back as finished words of the picture. Every result
++//! here is exact, as the specification defines it.
++
++const std = @import("std");
++const Memory = @import("cpu.zig").Memory;
++
++/// The eight words of the port in the I/O range.
++pub const base: u32 = 0xFFFF_FF18;
++/// What a read of `TEX_X` returns, by which a program finds the port: "TEX1".
++pub const signature: u32 = 0x5445_5831;
++/// The dither table, 256 words, and the textures, 16 of 64×64 texels, 4 to
++/// a word. Both are blocks of memory.
++pub const table: u32 = 0xFFFD_3000;
++pub const textures: u32 = 0xFFFD_8000;
++
++const bayer = [4][4]u5{
++    .{ 0, 8, 2, 10 },
++    .{ 12, 4, 14, 6 },
++    .{ 3, 11, 1, 9 },
++    .{ 15, 7, 13, 5 },
++};
++
++pub fn word(addr: u32) ?u3 {
++    return if (addr -% base < 8) @truncate(addr -% base) else null;
++}
++
++pub const Port = struct {
++    /// The words written: X, the left end's 1/z, u/z, and v/z, the right
++    /// end's, and GO.
++    regs: [8]u32 = @splat(0),
++    /// The first pixel of the next word, or null before a start.
++    next: ?i32 = null,
++
++    pub fn write(self: *Port, i: u3, value: u32) void {
++        self.regs[i] = value;
++        if (i == 7) self.next = @divFloor(@max(self.left(), 0), self.pixels()) * self.pixels();
++    }
++
++    /// A read of a word: the signature, the next word of the span, or 0.
++    pub fn read(self: *Port, i: u3, mem: *const Memory) u32 {
++        const w = self.peek(i, mem);
++        if (i == 7) {
++            if (self.next) |x| self.next = x + self.pixels();
++        }
++        return w;
++    }
++
++    /// The same, but the span does not advance.
++    pub fn peek(self: *const Port, i: u3, mem: *const Memory) u32 {
++        return switch (i) {
++            0 => signature,
++            7 => if (self.next) |x| self.span(x, mem) else 0,
++            else => 0,
++        };
++    }
++
++    fn left(self: *const Port) i32 {
++        return @as(i16, @bitCast(@as(u16, @truncate(self.regs[0]))));
++    }
++
++    fn right(self: *const Port) i32 {
++        return @as(i16, @bitCast(@as(u16, @truncate(self.regs[0] >> 16))));
++    }
++
++    /// The pixels of a word: 8 of 4 bits, or with bit 16 of GO 4 of 8 bits.
++    fn pixels(self: *const Port) i32 {
++        return if (self.regs[7] & 0x1_0000 != 0) 4 else 8;
++    }
++
++    /// The word whose leftmost pixel is in column `x`.
++    fn span(self: *const Port, x: i32, mem: *const Memory) u32 {
++        const go = self.regs[7];
++        const first = @max(self.left(), 0);
++        // The part of the span in the 8 columns around the word
++        const from = @max(x & ~@as(i32, 7), first);
++        const to = @min((x & ~@as(i32, 7)) + 8, self.right());
++        if (from >= to) return 0;
++        const n: i64 = to - from;
++        const a = self.place(from);
++        const b = self.place(to);
++        const du = ((b[0] - a[0]) * @divTrunc(65536, n)) >> 16;
++        const dv = ((b[1] - a[1]) * @divTrunc(65536, n)) >> 16;
++        var out: u32 = 0;
++        const per = self.pixels();
++        for (0..@intCast(per)) |k| {
++            const c = x + @as(i32, @intCast(k));
++            if (c < from or c >= to) continue;
++            const u: u32 = @intCast(((a[0] + du * (c - from)) >> 10) & 63);
++            const v: u32 = @intCast(((a[1] + dv * (c - from)) >> 10) & 63);
++            const at = (go >> 8 & 15) << 12 | v << 6 | u;
++            const texel = mem.peek(textures + at / 4) >> @intCast(at % 4 * 8) & 0xFF;
++            const color = texel | (go & 0xFF);
++            if (per == 4) {
++                out |= color << @intCast(8 * k);
++            } else {
++                const e = mem.peek(table + color);
++                const t = bayer[go >> 12 & 3][@intCast(c & 3)];
++                const p = if (t < (e >> 8 & 31)) e >> 4 & 15 else e & 15;
++                out |= p << @intCast(4 * k);
++            }
++        }
++        return out;
++    }
++
++    /// u and v in column `x`, in 1/1024 of a texel.
++    fn place(self: *const Port, x: i32) [2]i64 {
++        const wide: i64 = self.right() - self.left();
++        const r = @divTrunc(1 << 24, wide);
++        const n: i64 = x - self.left();
++        var p: [3]i64 = undefined;
++        for (&p, 1..) |*q, i| {
++            const l: i64 = @as(i32, @bitCast(self.regs[i]));
++            const d = @as(i64, @as(i32, @bitCast(self.regs[i + 3]))) - l;
++            q.* = l + (((d * r) >> 8) * n >> 16);
++        }
++        const w = @divTrunc(0xFFFF_FFFF, @max(p[0] >> 4, 1024));
++        return .{ (p[1] * w) >> 26, (p[2] * w) >> 26 };
++    }
++};
++
++const testing = std.testing;
++const Cpu = @import("cpu.zig").Cpu;
++
++/// Starts a span with u from 0.5 to `u` + 0.5 texels and v = 2.5 on texture 1:
++/// the results are rounded down, so a whole number may give the texel before.
++fn startSpan(cpu: *Cpu, left: i16, right: i16, u: u32, lz: u32, rz: u32, go: u32) !void {
++    const x = @as(u32, @as(u16, @bitCast(right))) << 16 | @as(u16, @bitCast(left));
++    for ([_]u32{ x, lz, lz / 2, 2 * lz + lz / 2, rz, u * rz + rz / 2, 2 * rz + rz / 2, go }, 0..) |v, i| {
++        try cpu.write(base + @as(u32, @intCast(i)), v);
++    }
++}
++
++fn testCpu() !Cpu {
++    var cpu: Cpu = .init(testing.allocator);
++    errdefer cpu.deinit();
++    // Row 2 of texture 1 counts its texels, and color c is c % 16
++    for (0..16) |i| {
++        const b: u32 = @intCast(4 * i);
++        try cpu.write(textures + 1024 + 2 * 16 + @as(u32, @intCast(i)), b | (b + 1) << 8 | (b + 2) << 16 | (b + 3) << 24);
++    }
++    for (0..256) |i| try cpu.write(table + @as(u32, @intCast(i)), @intCast(i % 16));
++    return cpu;
++}
++
++test "the texture port gives the words of a span" {
++    var cpu = try testCpu();
++    defer cpu.deinit();
++    try testing.expectEqual(signature, cpu.read(base));
++    try testing.expectEqual(0, cpu.read(base + 7)); // no span yet
++    // 16 texels in 16 pixels from column 4: three words, and then zeros
++    try startSpan(&cpu, 4, 20, 16, 1 << 20, 1 << 20, 0x100);
++    try testing.expectEqual(0x3210_0000, cpu.peek(base + 7)); // takes no word
++    try testing.expectEqual(0x3210_0000, cpu.read(base + 7));
++    try testing.expectEqual(0xBA98_7654, cpu.read(base + 7));
++    try testing.expectEqual(0x0000_FEDC, cpu.read(base + 7));
++    try testing.expectEqual(0, cpu.read(base + 7));
++    // The same in 8 bits, with a shade
++    try startSpan(&cpu, 4, 20, 16, 1 << 20, 1 << 20, 0x1_0140);
++    for ([_]u32{ 0x4342_4140, 0x4746_4544, 0x4B4A_4948, 0x4F4E_4D4C, 0 }) |w| {
++        try testing.expectEqual(w, cpu.read(base + 7));
++    }
++    // From the left of the screen, whose first column is texel 8
++    try startSpan(&cpu, -8, 8, 16, 1 << 20, 1 << 20, 0x100);
++    try testing.expectEqual(0xFEDC_BA98, cpu.read(base + 7));
++    // An empty span
++    try startSpan(&cpu, 5, 5, 16, 1 << 20, 1 << 20, 0x100);
++    try testing.expectEqual(0, cpu.read(base + 7));
++}
++
++test "the texture port is right in perspective every 8 columns" {
++    var cpu = try testCpu();
++    defer cpu.deinit();
++    // The right end is 3 times as far: halfway, u is a quarter of the way
++    try startSpan(&cpu, 0, 64, 32, 3 << 20, 1 << 20, 0x1_0100);
++    for (0..8) |_| _ = cpu.read(base + 7);
++    try testing.expectEqual(8, cpu.read(base + 7) & 0xFF);
++}
++
++test "the texture port dithers by the column and the row" {
++    var cpu = try testCpu();
++    defer cpu.deinit();
++    try cpu.write(table, 8 << 8 | 5 << 4 | 3); // color 0: half 3 and half 5
++    try startSpan(&cpu, 0, 8, 0, 1 << 20, 1 << 20, 0);
++    try testing.expectEqual(0x3535_3535, cpu.read(base + 7));
++    try startSpan(&cpu, 0, 8, 0, 1 << 20, 1 << 20, 0x1000);
++    try testing.expectEqual(0x5353_5353, cpu.read(base + 7));
++}
