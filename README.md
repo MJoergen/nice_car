@@ -135,8 +135,25 @@ Two other ways were considered:
   interrupt at a row, so the program must time the write itself.
 
 60 frames a second is the most that the display shows, and 320×256 the most that the bitmap mode
-has. More needs a change to the core: 320×512, for example, is 40960 words, more than the screen's
-memory has.
+has.
+
+### 640×512 pixels
+
+A high-resolution mode of 640×512 pixels with 16 colors is proposed for NiceMonMEGA65, in
+[#255](https://github.com/MJoergen/NiceMonMEGA65/issues/255). It is the aim for the pseudo-3D game, and
+320×256 with 256 colors stays as an option of the build, until a trial build shows whether the board
+meets its timing with the mode.
+
+- By the [benchmark](bench/README.md#the-road-in-high-resolution), drawing and copying the road take
+  about 42 % of a frame, so 60 whole frames a second still fit.
+- The background has 16 colors in all. The sprites bring the others: those with 16 colors have
+  palettes of their own. Those with 8 bits a pixel share the first 16 colors with the picture, so
+  their own start at 16.
+- Best would be both modes in one frame: the sky with 256 colors at 320×256, and from the horizon down
+  the road at 640×512. The words of the two parts do not overlap. That needs a write of the mode word
+  at the right row, by the program's own timing or, better, by the hardware.
+- True 3D stays at 320×256. With textures it would reach only some 12 to 15 frames a second at 640×512,
+  and 16 colors are too few for textures and haze.
 
 The palette is 256 colors, so it is also used for effects that cost no drawing: night and dusk
 by changing the palette, and flashes when a car is hit.

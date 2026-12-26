@@ -678,11 +678,12 @@ int main(void)
             last = nice_frame_wait();
             if (f == 0)
                 first = last;
-            nice_bitmap_copy(frame);
+            copy();
             pos = (int)((pos + step) % lap);
         }
         hide();
         printf("%ld frames in %ld of the display\n", frames, (long)(last - first) + 1);
+        check();
         return 0;
     }
     if (frames == 0 || frames > MOST)
@@ -694,7 +695,7 @@ int main(void)
         PHASE(res[f].flat, raster_plain());
         res[f].hash_flat = hash();
         PHASE(res[f].textured, raster_textured());
-        PHASE(res[f].copy, nice_bitmap_copy(frame));
+        PHASE(res[f].copy, copy());
         res[f].hash = hash();
         count.spans = count.pixels = 0;
         raster_count();
@@ -713,5 +714,6 @@ int main(void)
                res[f].copy);
         printf(" hash %08X %08X\n", res[f].hash, res[f].hash_flat);
     }
+    check();
     return 0;
 }
