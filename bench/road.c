@@ -2,8 +2,9 @@
 // second does the pseudo-3D road take? See README.md.
 //
 // It draws the sky, a range of mountains that scrolls with the curves, and
-// a road with curves and hills, a whole picture of 320 by 256 pixels, into
-// a frame in memory. nice_bitmap_copy then copies the frame to the screen.
+// a road with curves and hills, a whole picture of 320 by 256 pixels, or of
+// 640 by 512 pixels when built with HIRES (common.h), into
+// a frame in memory. It then copies the frame to the screen.
 // The road is SEGS segments, projected from near to far, and each row of
 // the screen is drawn once, by the nearest segment that covers it, so a
 // hill hides what is behind it. All of it is in integers, so a picture is
@@ -22,33 +23,28 @@
 
 #include "common.h"
 
-#define HORIZON 100 // the row of the horizon on a flat road
-#define FOCAL 134 // the focal length in pixels, a view of 100 degrees
+#define SCALE (W / 320) // the pixels to each of the bitmap mode's, each way
+#define HORIZON (100 * SCALE) // the row of the horizon on a flat road
+#define FOCAL (134 * SCALE) // the focal length in pixels, a view of 100 degrees
 #define SEG 200 // the length of a segment
 #define SEGS 200 // the segments drawn
 #define TRACK 1024 // the segments of the track, a power of 2
 #define CAMERA 1000 // the height of the camera over the road
 #define ROAD 1200 // half the width of the road
-#define PAN 512 // the width of the mountains, a power of 2
-#define PANH 32 // their height
+#define PAN (512 * SCALE) // the width of the mountains, a power of 2
+#define PANH (32 * SCALE) // their height
 
-// The colors: 0 to 15 are the sky from the top down, and the rest are here.
-enum { HAZE = 16, ROCK, SNOW, GRASS0, GRASS1, ROAD0, ROAD1, EDGE0, EDGE1, LINE, COLORS };
-static const uint32_t colors[COLORS - 16] = {
-    0xB8D8F0, 0x586890, 0xE8F0FF, 0x309030, 0x288028,
-    0x686868, 0x606060, 0xE0E0E0, 0xD02020, 0xF0F0F0,
-};
+static uint32_t pan[PANH][PAN / PACK]; // the mountains
 
-static uint32_t pan[PANH][PAN / 4]; // the mountains
+// The colors, span, which fills a part of a row, and sky_row
+#ifdef HIRES
+#include "pixels4.h"
+#else
+#include "pixels8.h"
+#endif
+
 // The track: the turn of each segment, in 16ths, and its height.
 static int16_t curve[TRACK], height[TRACK];
-
-static uint32_t color(int i)
-{
-    if (i >= 16)
-        return colors[i - 16];
-    return (uint32_t)(0x20 + i * 9) << 16 | (uint32_t)(0x58 + i * 8) << 8 | (uint32_t)(0xB0 + i * 4);
-}
 
 // A wave of period 256 and height 1024, made of parabolas.
 static int wave(int a)
@@ -64,37 +60,16 @@ static void setup(void)
         height[i] = (int16_t)((wave(i) + (wave(i * 2 + 30) >> 1)) * 3 >> 2);
     }
     for (int x = 0; x < PAN; x++) {
-        int top = 14 - (wave(x) >> 7) - (wave(x * 3) >> 8) - (wave(x * 7) >> 9);
+        int a = x / SCALE;
+        int top = 14 * SCALE - (wave(a) * SCALE >> 7) - (wave(a * 3) * SCALE >> 8) -
+                  (wave(a * 7) * SCALE >> 9);
         for (int y = 0; y < PANH; y++)
-            ((uint8_t *)pan[y])[x] = (uint8_t)(y < top ? 15 : y < top + 3 ? SNOW : ROCK);
+            pan_pixel(pan[y], x, y < top ? SKY_LOW : y < top + 3 * SCALE ? SNOW : ROCK);
     }
 }
 
-// Fills the pixels x0 to x1 - 1 of a row, of which any part may be off it.
-static inline void span(uint8_t *row, int x0, int x1, uint32_t c)
-{
-    if (x0 < 0)
-        x0 = 0;
-    if (x1 > W)
-        x1 = W;
-    if (x0 >= x1)
-        return;
-    uint8_t *p = row + x0, *e = row + x1;
-    while (((uintptr_t)p & 3) && p < e)
-        *p++ = (uint8_t)c;
-    uint32_t *q = (uint32_t *)p;
-    c *= 0x01010101u;
-    int n = (int)(e - p);
-    for (; n >= 32; n -= 32, q += 8)
-        q[0] = c, q[1] = c, q[2] = c, q[3] = c, q[4] = c, q[5] = c, q[6] = c, q[7] = c;
-    for (; n >= 4; n -= 4)
-        *q++ = c;
-    for (p = (uint8_t *)q; n > 0; n--)
-        *p++ = (uint8_t)c;
-}
-
 // Draws a row of the road, whose middle is at x and half its width w.
-static void road_row(uint8_t *row, int x, int w, int band)
+static void road_row(pixel_row *row, int x, int w, int band)
 {
     int l = x - w, r = x + w, e = w >> 3;
     span(row, 0, l - e, GRASS0 + band);
@@ -102,34 +77,10 @@ static void road_row(uint8_t *row, int x, int w, int band)
     span(row, l, r, ROAD0 + band);
     span(row, r, r + e, EDGE0 + band);
     span(row, r + e, W, GRASS0 + band);
-    if (band && w > 24) {
+    if (band && w > 24 * SCALE) {
         int m = w / 3, t = (w >> 6) + 1;
         span(row, x - m - t, x - m + t, LINE);
         span(row, x + m - t, x + m + t, LINE);
-    }
-}
-
-// Draws a row of the sky, with the mountains scrolled left by s pixels.
-static void sky_row(uint8_t *row, int y, int s)
-{
-    int k = y - (HORIZON - PANH);
-    if (k < 0 || k >= PANH) {
-        span(row, 0, W, k < 0 ? y * 16 / (HORIZON - PANH) : HAZE);
-        return;
-    }
-    const uint32_t *src = pan[k];
-    uint32_t *d = (uint32_t *)row;
-    int i = (s & (PAN - 1)) >> 2, sh = (s & 3) * 8;
-    if (sh == 0) {
-        for (int n = 0; n < W / 4; n++)
-            d[n] = src[(i + n) & (PAN / 4 - 1)];
-        return;
-    }
-    uint32_t a = src[i];
-    for (int n = 0; n < W / 4; n++) {
-        uint32_t b = src[(i + n + 1) & (PAN / 4 - 1)];
-        d[n] = a >> sh | b << (32 - sh);
-        a = b;
     }
 }
 
@@ -137,7 +88,6 @@ static void sky_row(uint8_t *row, int y, int s)
 // for the even or the odd rows only, or -1 for all of them.
 static void draw(int pos, int field)
 {
-    uint8_t *pixels = (uint8_t *)frame;
     int base = pos / SEG, off = pos % SEG;
     int h0 = height[base & (TRACK - 1)], h1 = height[(base + 1) & (TRACK - 1)];
     int cam = h0 + (h1 - h0) * off / SEG + CAMERA;
@@ -171,13 +121,13 @@ static void draw(int pos, int field)
             int x = x1 + sx * d, w = w1 + sw * d;
             sx *= 256 * step, sw *= 256 * step;
             for (; y >= row; y -= step, x -= sx, w -= sw)
-                road_row(pixels + y * W, x >> 16, w >> 16, band);
+                road_row(ROW(y), x >> 16, w >> 16, band);
             top = row;
         }
         y0 = y1, x0 = x1, w0 = w1;
     }
     for (int y = field > 0; y < top; y += step)
-        sky_row(pixels + y * W, y, pos >> 7);
+        sky_row(ROW(y), y, pos * SCALE >> 7);
 }
 
 int main(void)
@@ -202,12 +152,13 @@ int main(void)
             last = nice_frame_wait();
             if (f == 0)
                 first = last;
-            nice_bitmap_copy(frame);
+            copy();
             pos = (int)((pos + step) % (TRACK * SEG));
         }
         hide();
         printf("%ld frames, %ld of the display missed\n", frames,
                (long)(last - first) - (frames - 1));
+        check();
         return 0;
     }
     if (frames == 0 || frames > MOST)
@@ -215,7 +166,7 @@ int main(void)
     for (long f = 0; f < frames; f++) {
         PHASE(res[f].half, draw(pos, (int)(f & 1)));
         PHASE(res[f].full, draw(pos, -1));
-        PHASE(res[f].copy, nice_bitmap_copy(frame));
+        PHASE(res[f].copy, copy());
         res[f].hash = hash();
         pos = (int)((pos + step) % (TRACK * SEG));
     }
@@ -223,5 +174,6 @@ int main(void)
     for (long f = 0; f < frames; f++)
         printf("frame %ld: draw %u, half %u, copy %u, hash %08X\n", f, res[f].full,
                res[f].half, res[f].copy, (unsigned)res[f].hash);
+    check();
     return 0;
 }

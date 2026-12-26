@@ -1,10 +1,12 @@
 # The benchmarks
 
 - [The pseudo-3D road](#the-pseudo-3d-road), `road.c`: 60 frames a second fit easily.
+- [The road in high resolution](#the-road-in-high-resolution), `road.c` again: so they do at 640×512
+  pixels, in a mode that is only proposed yet.
 - [True 3D](#true-3d), `poly.c`: with textures at 30 frames a second, and flat-shaded at 60, in
   software.
 
-Both are in C, and share `common.h`. All the cycles here are estimates of nice_cpu's model, and not
+They are in C, and share `common.h`. All the cycles here are estimates of nice_cpu's model, and not
 measurements on a board.
 
 ## The pseudo-3D road
@@ -37,6 +39,33 @@ ran only on the five frames above.
 - **60 whole frames a second fit**, with some 77 % of the time left for the rest of the game.
 - **Interlacing saves little.** Drawing every second row saves 6 to 8 % of a frame, and copying
   only those rows would save about 2.5 % more. The projection of the segments is not halved.
+
+## The road in high resolution
+
+A high-resolution mode of 640×512 pixels with 16 colors is proposed in nice_cpu's
+[#259](https://github.com/MJoergen/nice_cpu/issues/259) and NiceMonMEGA65's
+[#255](https://github.com/MJoergen/NiceMonMEGA65/issues/255). `hires.bin` is `road.c` built for it, with
+the pixels of `pixels4.h` in place of `pixels8.h`.
+
+![The same frame at 320×256 and at 640×512](hires.png)
+
+`make cycles-hires` estimates the same frames of the lap:
+
+| Frame of the lap | Draw | Copy | Draw and copy, of a frame | Draw every second row only |
+|---|---|---|---|---|
+| 0 | 509648 | 169016 | 40.7 % | 271785 |
+| 20 | 538165 | 169016 | 42.4 % | 290692 |
+| 50 | 537287 | 169016 | 42.4 % | 289526 |
+| 80 | 534041 | 169016 | 42.2 % | 287409 |
+| 110 | 531043 | 169016 | 42.0 % | 285301 |
+
+- **60 whole frames a second fit**, with some 58 % of the time left. There are four times the pixels,
+  but twice the words, as a word holds 8 of them, and the road is mostly runs of whole words.
+- **16 colors are few.** This road takes all of them, with a sky of 7 colors and a dither. The
+  sprites help: those of 4 bits a pixel have palettes of their own, on the same grid of 640×512.
+- **The picture takes 40960 words of the RAM**, a third of it, beside those of the screen.
+- No system has the mode yet. Without it the program still measures the cycles, and says that it
+  showed no picture.
 
 ## True 3D
 
@@ -99,6 +128,8 @@ The line of input has up to four numbers, which the top of `road.c` explains:
 | `1 0 1601 20` | Measures frame 20 of the lap, the slowest |
 | `600 1 120` | Drives for 600 frames, 10 seconds, and prints how many frames of the display it missed: 0 is 60 frames a second |
 
+`build/hires_mon.bin` and `build/hires.bin` take the same lines as the road.
+
 For the true 3D they are `build/poly_mon.bin` and `build/poly.bin`, and the lines are:
 
 | Line | What it does |
@@ -119,4 +150,5 @@ The Makefile needs [nice_cpu](https://github.com/MJoergen/nice_cpu), with its em
     make NICE_CPU=../../nice_cpu                 # the programs
     make NICE_CPU=../../nice_cpu -j4 test        # the emulator's pictures against the PC's
     make NICE_CPU=../../nice_cpu -j4 cycles      # the table of the road
+    make NICE_CPU=../../nice_cpu -j4 cycles-hires # that of the road in high resolution
     make NICE_CPU=../../nice_cpu -j3 cycles-poly # the table of true 3D, in a minute
