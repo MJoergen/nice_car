@@ -130,6 +130,16 @@ by changing the palette, and flashes when a car is hit.
 
 ## Game play
 
+### Mock-ups
+
+Drafts of what the player could see. They are ideas, not a design to commit to, and the two in
+[Hills](#hills) belong with them. The images, also enlarged 4×, and the scripts that draw them are
+in [doc/mockups](doc/mockups).
+
+| Day race | Night pursuit | Split screen at dusk |
+|---|---|---|
+| ![Day race](doc/mockups/1_day_race.png) | ![Night pursuit](doc/mockups/2_night_pursuit.png) | ![Split screen at dusk](doc/mockups/3_dusk_split_screen.png) |
+
 ### The physics
 
 The handling gives most of the feel, so the physics are a real model in two dimensions, under the
