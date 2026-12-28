@@ -138,6 +138,39 @@ row in this kind of picture, so one number is enough. It needs 9 of the free bit
 control word, with 0 for no limit, and a change of the hardware, the emulator, and nice_cpu's
 `DEVICES.md`.
 
+### Tunnels
+
+On a hill, the renderer keeps one limit: the highest row drawn so far. A tunnel needs four, left,
+right, top, and bottom: a rectangle that gets smaller with the distance, and nothing is drawn
+outside it. The renderer has the four limits from the first version, also while only the hills use
+them. Two drafts, drawn in this way by [tunnel.py](doc/mockups/tunnel.py):
+
+| Tunnel entrance | Tunnel, exit ahead |
+|---|---|
+| ![Tunnel entrance](doc/mockups/6_tunnel_entrance.png) | ![Tunnel, exit ahead](doc/mockups/7_tunnel_exit_ahead.png) |
+
+- **The entrance** is a hole in a flat hillside. The hillside has to grow smoothly as the car
+  comes closer, which is probably the hardest part.
+- **Inside**, each segment is a ring of floor, walls, and ceiling. The ceiling is at
+  `y = horizon - (c - h) / z`, where `c` is its height above the road. In a bend the rings shift
+  sideways as the road does, and the near wall hides what is around the corner.
+- **The exit** is a small bright rectangle that grows. While it is only glare, nothing outside
+  needs to be drawn.
+- **The light.** The tunnel has a few dark colors of its own in the palette, since the entrance
+  shows daylight and darkness at once. A car with 16 colors has its own palette, so it can go
+  dark as it enters.
+- **The cost.** In the draft, a row below the horizon has about 11 runs of one color inside the
+  tunnel, and about 8 on the downhill road. This is counted in the pictures, not timed on the
+  board.
+- **Hiding cars.** Where the entrance and the exit are straight, the cars stay inside the opening.
+  In a sharp bend the wall hides part of a car, and a mask of sprites along the edge of the wall
+  can do that, as at a crest.
+
+The change of the platform for the crest could cover the walls too: a left, a right, and a bottom
+limit for each sprite. They take 10 + 10 + 9 = 29 bits, so one more word for each sprite, for which
+the addresses from `0xFFFD0100` are reserved. This is a larger change than the bottom limit alone,
+as it needs more memory for the sprites.
+
 ### Frame rate and tearing
 
 The aim is 60 frames a second, with the physics run at a fixed step tied to the frame counter.
@@ -157,9 +190,9 @@ by changing the palette, and flashes when a car is hit.
 
 ### Mock-ups
 
-Drafts of what the player could see. They are ideas, not a design to commit to, and the two in
-[Hills](#hills) belong with them. The images, also enlarged 4×, and the scripts that draw them are
-in [doc/mockups](doc/mockups).
+Drafts of what the player could see. They are ideas, not a design to commit to, and those in
+[Hills](#hills) and [Tunnels](#tunnels) belong with them. The images, also enlarged 4×, and the
+scripts that draw them are in [doc/mockups](doc/mockups).
 
 | Day race | Night pursuit | Split screen at dusk |
 |---|---|---|
@@ -213,7 +246,8 @@ To build in this order, each one a version that can be played:
    rubber-banding so the race stays close.
 3. Several cars, with clearly different handling. Made-up cars, not real models.
 4. Traffic, in both directions.
-5. Several tracks: circuits, and tracks from one point to another through changing scenery.
+5. Several tracks: circuits, and tracks from one point to another through changing scenery,
+   with tunnels that have straight entrances and gentle bends.
    Day, dusk, and night by the palette.
 6. A championship, with points over several races.
 7. Pursuit by the police.
