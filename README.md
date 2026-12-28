@@ -92,6 +92,27 @@ This fits the platform well:
 True 3D with flat-shaded low-poly cars and track is possible later, at about 30 frames a second,
 if the frame budget allows it.
 
+### Hills
+
+The road goes uphill and downhill. Each segment has a height, and a strip at the distance `z` is
+drawn at `y = horizon + (h - e) / z`, where `e` is the height of the road there above the road at
+the car. The strips are drawn from near to far, and a strip is drawn only where it is above those
+already drawn, so a crest hides the road behind it. Two drafts of how it can look:
+
+| Uphill to a crest | Downhill into a valley |
+|---|---|
+| ![Uphill to a crest](doc/mockups/4_uphill_crest.png) | ![Downhill into a valley](doc/mockups/5_downhill_valley.png) |
+
+A row is still a few runs of one color, so the road itself costs little extra. Two things get
+harder:
+
+- **Cars and trees behind a crest.** The sprites are drawn over the bitmap, so an object just
+  over the crest shows through the hill. The sprites' bit "behind the foreground" does not solve
+  it in general, because only color 0 of the bitmap counts as background. Ways to try: blank the
+  hidden bottom rows of the sprite's image, or have a few images that are already cut.
+- **The horizon moves up and down.** The sky and the distant scenery are then redrawn on a hill
+  too, and not only on a curve, which makes tearing more likely.
+
 ### Frame rate and tearing
 
 The aim is 60 frames a second, with the physics run at a fixed step tied to the frame counter.
@@ -100,7 +121,8 @@ A picture of the bitmap mode fits only once in the 32768 words of the screen's m
 is no double buffering. Ways to deal with that, to try in this order:
 
 1. Draw from the top while the display is in the vertical blank, and stay ahead of the beam.
-2. Draw only the rows that changed. The sky and the distant scenery change only on a curve.
+2. Draw only the rows that changed. The sky and the distant scenery change only on a curve
+   or a hill.
 3. Accept some tearing at the bottom of the screen.
 
 The palette is 256 colors, so it is also used for effects that cost no drawing: night and dusk
@@ -125,7 +147,8 @@ The model has these parts, from the most to the least important:
    lifting off, and the powerslide.
 3. **The engine and the gears.** A torque curve, the ratios of the gears, and an automatic gearbox
    (a manual one as an option). The air drag grows with the square of the speed, so the top speed
-   follows from the power.
+   follows from the power. On a hill, gravity slows the car on the way up and speeds it up on the
+   way down.
 4. **Driving aids**, which make it an arcade game and not a simulation:
    - the steering is less sensitive at high speed;
    - a damping of the rate of turn, which keeps the car stable;
@@ -150,7 +173,7 @@ two steps a frame.
 
 To build in this order, each one a version that can be played:
 
-1. One car, one track, alone against the clock. The physics and the road renderer.
+1. One car, one track with hills, alone against the clock. The physics and the road renderer.
 2. Opponents, driven by the computer, that follow a line along the road, with a little
    rubber-banding so the race stays close.
 3. Several cars, with clearly different handling. Made-up cars, not real models.
