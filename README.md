@@ -190,3 +190,7 @@ To build in this order, each one a version that can be played:
 - How fast is a run of word writes to the screen's memory on the board? It decides how much of
   the frame the road takes.
 - Whether 60 frames a second holds with many sprites, or whether 30 is the target.
+- Do the sprite images fit? The sprites' memory holds 128 images of 32×32 pixels with 16 colors, or
+  64 with 8 bits a pixel, for all the cars, trees, and signs in all their sizes. A large object
+  takes several images. This may be a tighter limit than the 128 sprites. Ways to try: fewer sizes,
+  mirrored sprites, the hardware's magnification by two, or loading images during the race.
