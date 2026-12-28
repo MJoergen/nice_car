@@ -22,5 +22,6 @@ def scene(hz,hill,curve,cars,pos_txt,speed,gear,rpm,yaw,seed,camx=.6):
 Yl,Bl,Wh=(250,196,30),(40,120,226),(240,240,244); G=(30,150,80)
 A=lambda:scene(122,prof([(0,.05),(12,.06),(40,.22),(78,.22),(104,-.1),(400,-.12)]),lambda z:0 if z<30 else -.25,[(Yl,17,3.0,.05,None),(Bl,50,-1.8,0,None),(Wh,100,1.6,0,G)],'4TH','142','3',.88,-.06,5)
 B=lambda:scene(100,prof([(0,-.04),(16,-.11),(105,-.11),(140,.17),(300,.17),(340,0),(400,0)]),lambda z:0 if z<110 else(.5 if z<190 else -.9),[(Yl,19,3.0,.05,None),(Bl,60,-1.5,0,None),(Wh,165,1.5,0,G)],'4TH','218','5',.9,.05,8)
-for f,n in((A,'4_uphill_crest'),(B,'5_downhill_valley')):
-    im,k=f(); print(n,save(im,n),'colours',k,'sprites')
+if __name__=='__main__':
+    for f,n in((A,'4_uphill_crest'),(B,'5_downhill_valley')):
+        im,k=f(); print(n,save(im,n),'colours',k,'sprites')

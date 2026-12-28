@@ -107,11 +107,36 @@ A row is still a few runs of one color, so the road itself costs little extra. T
 harder:
 
 - **Cars and trees behind a crest.** The sprites are drawn over the bitmap, so an object just
-  over the crest shows through the hill. The sprites' bit "behind the foreground" does not solve
-  it in general, because only color 0 of the bitmap counts as background. Ways to try: blank the
-  hidden bottom rows of the sprite's image, or have a few images that are already cut.
+  over the crest shows through the hill. A mask of sprites solves it, see below.
 - **The horizon moves up and down.** The sky and the distant scenery are then redrawn on a hill
   too, and not only on a curve, which makes tearing more likely.
+
+#### The mask at a crest
+
+Where two sprites overlap, only the one in front counts, and if it is behind the foreground, the
+bitmap hides both. So sprites that are not seen themselves can hide those beyond the crest:
+
+1. The bitmap does not use color 0, so all of it is foreground.
+2. A row of solid sprites with the bit "behind the foreground" has its top at the crest.
+   Magnified by two, 10 of them cover the full width and 32 rows, and they share one image.
+3. The sprites are numbered by distance: first the near objects, then the mask, then the objects
+   beyond the crest.
+
+[crest.py](doc/mockups/crest.py) tests it in `niceemu`. It is not tested on the board yet.
+
+| Without the mask | With the mask |
+|---|---|
+| ![Without the mask](doc/mockups/crest_without_mask.png) | ![With the mask](doc/mockups/crest_with_mask.png) |
+
+It takes 10 sprites for each crest in view, or fewer with a mask only below the objects that need
+it. An object that reaches more than 32 rows below the crest needs a second row of masks, and one
+that is hidden completely is not shown at all.
+
+If the sprites run short, a small change of the platform would do without the mask: a bottom limit
+for each sprite, the row of the grid from which it is not drawn. A crest is always a straight
+row in this kind of picture, so one number is enough. It needs 9 of the free bits 30..14 of the
+control word, with 0 for no limit, and a change of the hardware, the emulator, and nice_cpu's
+`DEVICES.md`.
 
 ### Frame rate and tearing
 
