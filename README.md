@@ -241,7 +241,8 @@ two steps a frame.
 
 To build in this order, each one a version that can be played:
 
-1. One car, one track with hills, alone against the clock. The physics and the road renderer.
+1. One car, one track with hills, alone against the clock. The physics and the road renderer,
+   which has the four limits for [tunnels](#tunnels) from the start.
 2. Opponents, driven by the computer, that follow a line along the road, with a little
    rubber-banding so the race stays close.
 3. Several cars, with clearly different handling. Made-up cars, not real models.
