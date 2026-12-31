@@ -135,8 +135,12 @@ place:
    heading of each segment, and checks that a circuit ends where it starts. The road renderer reads
    the turns and the heights, as `road.c` does, and the physics and the map read the places, as
    `poly.c` does. A track of turns alone, whose circuit does not close, could not be drawn in true 3D.
+   The code steps from a segment to the next through one function, and never by adding one, so a
+   road that parts into two is a second answer of that function.
 2. **The game knows no pixels.** The cars, the opponents, and the collisions are in the coordinates
-   of the world, and along and across the track. Only the renderer knows rows and columns.
+   of the world, and along and across the track. Only the renderer knows rows and columns. A car
+   keeps the segment that it is on, and is not found from its place in the world alone, and a
+   collision compares the heights too. So one road may cross over another.
 3. **The renderer is one call**: from the camera, the track, and the objects to a picture in the RAM
    and a list of sprites, each an image, a place, and a distance. True 3D is a second renderer
    behind the same call. A sprite manager turns the list into the sprites of the hardware: it
@@ -151,8 +155,10 @@ place:
    as the port only gives words back, and a program finds the port by its signature, so one program
    runs with it and without it.
 
-The tracks of the pseudo-3D game have no hairpins and no crossings, which a picture of rows cannot
-show, so they all work in true 3D too.
+The first tracks are plain circuits, with no hairpins and no crossings.
+[Bridges, crossings, and forks](#bridges-crossings-and-forks) come later. A hairpin and a turn at a
+crossing stay out, as a picture of rows cannot show them: they need true 3D. All the tracks of the
+pseudo-3D game work in true 3D too.
 
 ### Hills
 
@@ -235,6 +241,41 @@ them. Two drafts, drawn in this way by [tunnel.py](doc/mockups/tunnel.py):
 
 The masks of the walls are sprites as those of the crests, out of the same [number](#sprites). A
 left, a right, and a bottom limit for each sprite were considered here too, and are not pursued.
+
+### Bridges, crossings, and forks
+
+Later tracks are more than a loop: a figure of eight whose road crosses over itself on a bridge,
+crossings at one level, and roads that part into two and meet again. None of them is drawn or
+measured yet. This is how a picture of rows can show each:
+
+- **A bridge, from below.** It is a beam across the picture with its pillars, drawn into the
+  picture at its distance, over what is behind it. A mask along the beam hides the sprites beyond
+  it, as at a crest.
+- **A bridge, from above.** The road has railings, and the ground beside it is far below. Its rows
+  show the valley, with the lower road as a band across it.
+- **A crossing at one level.** The other road is a band of asphalt across the grass, over the rows
+  of its distance, and the edge lines stop there. Its traffic is sprites that move sideways. The
+  band is level, so the crossing looks square in the picture, whatever its angle on the map. The
+  player drives straight through.
+- **A turn at a crossing needs true 3D.** A turn into the other road is as sharp as a hairpin, and
+  a picture of rows shows only the road ahead, with gentle curves. So a crossing where the player
+  chooses a road comes with the renderer of true 3D, or not at all.
+- **A fork.** The road widens and parts into two, each with its own curve. Their rows have two
+  roads, so about twice the runs, until one road has left the picture. Where two roads meet, the
+  same is seen from the other end. Both roads keep one height while both are in the picture, so
+  that a row still hides what is behind it.
+
+What they need from the first version is in rules 1 and 2 of the
+[five](#what-keeps-true-3d-and-the-texture-port-open): the step from a segment to the next is one
+function, a car keeps its segment, and a collision compares heights. The rest comes with them:
+
+- The track tool lets a ribbon cross itself where the description says so, over a bridge or at one
+  level.
+- The race orders the cars by their distance to the finish, as the two roads of a fork differ in
+  length.
+- The map of the HUD draws all the roads.
+
+In true 3D all three are plain geometry, and so is a turn at a crossing.
 
 ### Sprites
 
@@ -379,7 +420,7 @@ two steps a frame.
 
 ### Features
 
-To build in this order, each one a version that can be played:
+To build in this order, each one a version that can be played. [PLAN.md](PLAN.md) has the stages:
 
 1. One car, one track with hills, alone against the clock. The physics and the road renderer,
    which has the four limits for [tunnels](#tunnels) from the start, by the
@@ -394,6 +435,8 @@ To build in this order, each one a version that can be played:
 6. A championship, with points over several races.
 7. Pursuit by the police.
 8. Two players on a split screen, each a call of the renderer with its half of the picture.
+9. Tracks that are more than a loop: a figure of eight with a bridge, crossings at one level with
+   their traffic, and roads that part into two and meet again.
 
 ## Open questions
 
