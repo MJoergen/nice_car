@@ -9,9 +9,9 @@ two ends, and then reads the pixels back as finished words of the picture, which
 picture in the RAM. The port never writes to a memory, so it is an ordinary device on the bus, as the
 math unit and the FPU are: a read waits until its result is ready.
 
-It gives pixels in both bitmap modes: 8 of 4 bits a word, dithered, for the 640×512 pixels of the
-proposed high-resolution mode ([#255](https://github.com/MJoergen/NiceMonMEGA65/issues/255)), and 4 of 8 bits
-for the 320×256 of today's. So it is of use without the high-resolution mode too.
+It gives pixels in both modes with a picture: 8 of 4 bits a word, dithered, for the 640×512 pixels of the
+high-resolution mode ([#255](https://github.com/MJoergen/NiceMonMEGA65/issues/255)), and 4 of 8 bits
+for the 320×256 of the bitmap mode.
 
 ## The words
 
@@ -113,8 +113,8 @@ This is a sketch. Nobody has synthesized it, and the numbers are estimates.
 | Slopes and products | Some 20 DSPs, fewer if they share, as there is one point in 8 cycles |
 | Output | 4 words, so that the port works ahead of the processor |
 
-The MEGA65 has 54.5 block RAMs free. The high-resolution mode takes 8 of them, and the port 18, so some
-28 are left.
+The MEGA65 has 46.5 of its 365 block RAMs free in V4.1, with the high-resolution mode. The port takes
+18, so some 28 are left.
 
 The timing that the estimates assume:
 
@@ -137,3 +137,8 @@ above, for a scene of some 600 triangles and with the copy to the screen:
 
 60 frames a second at 640×512 need more: hardware that also follows the edges of the polygons, or
 writes the picture itself.
+
+What the port adds is the textures, and not the rate. With a color a polygon, dithered, the same scene
+takes 1.47 to 1.68 million cycles at 640×512 in software, which is 30 frames a second too, with 49 to
+56 % of the time left. And [nice_car](../README.md#what-keeps-true-3d-and-the-texture-port-open) is
+pseudo-3D first, without the port: there it would put textures on the road, which is not measured.

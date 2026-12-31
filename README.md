@@ -50,21 +50,22 @@ from one point to another, with traffic and sometimes the police.
 
 ## The platform
 
-The game runs under [NiceMonMEGA65](https://github.com/MJoergen/NiceMonMEGA65) V4.0 or later on
+The game runs under [NiceMonMEGA65](https://github.com/MJoergen/NiceMonMEGA65) V4.1 or later on
 the MEGA65. From its [doc/SYSTEM.md](https://github.com/MJoergen/NiceMonMEGA65/blob/main/doc/SYSTEM.md):
 
 | Resource | What it gives |
 |---|---|
+| High-resolution mode | 640×512 pixels, 4 bits a pixel, 40960 words a picture, in the first 16 colors of the palette |
 | Bitmap mode | 320×256 pixels, one byte a pixel, 20480 words a picture |
 | Palette | 256 colors, each 24 bits (`0x00RRGGBB`) |
-| Sprites | 128 sprites of 32×32 pixels, 16 colors or 8 bits a pixel, on a grid of 640×512 over the bitmap, magnified ×2 or mirrored by the hardware |
+| Sprites | 128 sprites of 32×32 pixels, 16 colors of their own or 8 bits a pixel, on the 640×512 pixels of the high-resolution mode, magnified ×2 or mirrored by the hardware |
 | CPU | NICE, 32 bits, 100 MHz: about 1.67 million cycles a frame at 60 frames a second |
 | FPU | binary64, `MUL` about 15 cycles, `DIV` and `SQRT` about 40, plus the accesses |
 | Frame counter | `0xFFFFFF10`, about 60 a second, counted at the start of the vertical blank |
 | Input | `KEY(N)` in BASIC, the keyboard's state, so more keys can be held at once |
 | Sound | FM synthesizer and samples |
 
-The bitmap mode is not on the Nexys4DDR, so the game is for the MEGA65 only.
+The pictures and the sprites are not on the Nexys4DDR, so the game is for the MEGA65 only.
 
 ## Graphics
 
@@ -78,31 +79,79 @@ curvature, its slope, and what stands beside it.
 
 This fits the platform well:
 
-- Each row of the bitmap is one color for the grass, the edge of the road, the road itself, and
-  the lines, so a row is a few runs of words of the same value. Drawing the whole picture takes
-  0.24 to 0.29 million cycles, 14 to 18 % of a frame, by the estimates of [bench](bench/README.md).
+- Each row of the picture is one color for the grass, the edge of the road, the road itself, and
+  the lines, so a row is a few runs of words of the same value, 8 pixels a word. Drawing the whole
+  picture of 640×512 pixels takes 0.51 to 0.54 million cycles in C, 31 to 32 % of a frame, by the
+  estimates of [bench](bench/README.md#the-road-in-high-resolution), which an R6 confirms.
 - The stripes along the road, which give the sense of speed, cost nothing: the strips change
   color every few segments.
 - The sky and distant scenery are copied from a picture in the RAM, and scroll sideways with
   the curves.
-- The cars, the trees, and the signs are sprites. Their pixels are half the size of the
-  bitmap's each way, so they carry the finest detail on the screen. The hardware scales a sprite
-  only by 2, so each object has a few pre-drawn sizes, chosen by its distance.
-  128 sprites are enough for the car, the opponents, the traffic, and the roadside objects.
+- The cars, the trees, and the signs are sprites, each with 16 colors of its own. A sprite is 32
+  of the picture's 640 columns, so a near car or tree is made of several. The hardware scales a
+  sprite only by 2, so each object has a few pre-drawn sizes, chosen by its distance.
+  [Sprites](#sprites) has how many that takes.
+
+Nothing in it waits for hardware that is not built: the whole game of [Features](#features) is
+pseudo-3D, without the [texture port](doc/TEXTURE_PORT.md).
 
 ### True 3D later
 
 A [prototype](bench/README.md#true-3d) draws a scene like those of the early Need For Speed games, of
-some 600 triangles. By its estimates, today's hardware can do one of these in software:
+some 600 triangles. By the estimates of [bench](bench/README.md), in frames a second, and with the time
+that is left for the game:
 
-- with textures, at 30 frames a second, with 10 to 25 % of the time left for the game;
-- flat-shaded, at 60 frames a second, with 30 to 38 % left.
+| Picture | What is drawn | In software | With the [texture port](doc/TEXTURE_PORT.md) |
+|---|---|---|---|
+| 640×512, 16 colors | The pseudo-3D road | 60, with 58 % left | The same, or with textures |
+| 640×512, 16 colors | True 3D, a color a polygon | 30, with 49 to 56 % left | The same |
+| 640×512, 16 colors | True 3D, with textures | 12 to 15 | 30, with 32 to 42 % left |
+| 320×256, 256 colors | True 3D, a color a polygon | 60, with 30 to 38 % left | The same |
+| 320×256, 256 colors | True 3D, with textures | 30, with 10 to 25 % left | 60, with 10 to 22 % left |
 
-Textures at 60 need hardware in NiceMonMEGA65. The proposal is a small
-[texture port](doc/TEXTURE_PORT.md): the processor writes the two ends of a row of a polygon, and reads
-back the pixels, in perspective. By the same estimates it gives 60 frames a second, with 10 to 22 % of
-the time left. The track is best kept in world coordinates from the
-start, and then the physics and the tracks carry over from pseudo-3D to true 3D.
+- **Without the port**, the pseudo-3D game is whole, and true 3D has polygons of one color each,
+  dithered. What the port alone gives is textures in perspective at 640×512: on the polygons of true
+  3D, and on the road, the ground, and a tunnel's walls of the pseudo-3D picture, which are bands of
+  color without it. The second is not measured.
+- **True 3D is 30 frames a second at 640×512**, with the port or without it. Only the pseudo-3D road
+  reaches 60 there.
+- **The port is a proposal**: the processor writes the two ends of a row of a polygon, and reads back
+  the pixels, in perspective. It is decided once this game plays on a board
+  ([#256](https://github.com/MJoergen/NiceMonMEGA65/issues/256)), so the game comes first, and
+  without it.
+
+True 3D is then a second renderer, which the prototype starts, with pictures of its own: textures,
+and scenery of polygons. The cars are polygons too, as in the prototype, or stay sprites where no
+hill or wall hides a part of them. The physics, the tracks, the opponents, and the sound carry
+over, by the rules below.
+
+### What keeps true 3D and the texture port open
+
+Neither is chosen now. Five rules of the code, from the first version, make each a change in one
+place:
+
+1. **The track is a ribbon in the world.** It is a list of segments, each with its turn, its height,
+   its width, and what stands beside it. A tool on the PC adds the turns up to the place and the
+   heading of each segment, and checks that a circuit ends where it starts. The road renderer reads
+   the turns and the heights, as `road.c` does, and the physics and the map read the places, as
+   `poly.c` does. A track of turns alone, whose circuit does not close, could not be drawn in true 3D.
+2. **The game knows no pixels.** The cars, the opponents, and the collisions are in the coordinates
+   of the world, and along and across the track. Only the renderer knows rows and columns.
+3. **The renderer is one call**: from the camera, the track, and the objects to a picture in the RAM
+   and a list of sprites, each an image, a place, and a distance. True 3D is a second renderer
+   behind the same call. A sprite manager turns the list into the sprites of the hardware: it
+   chooses their numbers, loads their images, and sets the masks.
+4. **The physics step by the frame counter**, and not by the pictures drawn, so a renderer of 30
+   frames a second changes nothing in the game.
+5. **A run of pixels is filled in one place, in a color of the port's kind**: a number of 8 bits,
+   such as one of 32 colors at 8 levels of haze, which a table turns into dithered words of the
+   picture's 16 colors, as `port.h` does for a span without a texture. With the port, a texture is
+   one more way to fill a run. The palette, the table, and the picture in the RAM stay as they are,
+   as the port only gives words back, and a program finds the port by its signature, so one program
+   runs with it and without it.
+
+The tracks of the pseudo-3D game have no hairpins and no crossings, which a picture of rows cannot
+show, so they all work in true 3D too.
 
 ### Hills
 
@@ -128,27 +177,32 @@ harder:
 Where two sprites overlap, only the one in front counts, and if it is behind the foreground, the
 bitmap hides both. So sprites that are not seen themselves can hide those beyond the crest:
 
-1. The bitmap does not use color 0, so all of it is foreground.
+1. The picture has no color 0 from the crest down, so all of the hill is foreground. The sky above
+   the crest may have it, so the picture keeps its 16 colors.
 2. A row of solid sprites with the bit "behind the foreground" has its top at the crest.
-   Magnified by two, 10 of them cover the full width and 32 rows, and they share one image.
+   Magnified by two, 10 of them cover the full width and 64 rows, and they share one image.
 3. The sprites are numbered by distance: first the near objects, then the mask, then the objects
    beyond the crest.
 
-[crest.py](doc/mockups/crest.py) tests it in `niceemu`. It is not tested on the board yet.
+[crest3.py](doc/mockups/crest3.py) tests it in `niceemu`, in the high-resolution mode and with
+sprites of 16 colors, as [crest.py](doc/mockups/crest.py) does in the bitmap mode. It also writes
+the programs for a board, and on an R6 the mask works as in `niceemu`. There `crest3_blink.bin`
+shows, for 2 seconds each, the mask, the picture without it, and the mask in front of the picture, a
+magenta band. All three looked right on the display, by eye, and the picture, the palettes, and the
+sprites read back over the link as they were loaded. The picture stands still, so a crest that moves
+is not tested yet.
 
 | Without the mask | With the mask |
 |---|---|
-| ![Without the mask](doc/mockups/crest_without_mask.png) | ![With the mask](doc/mockups/crest_with_mask.png) |
+| ![Without the mask](doc/mockups/crest3_without_mask.png) | ![With the mask](doc/mockups/crest3_with_mask.png) |
 
 It takes 10 sprites for each crest in view, or fewer with a mask only below the objects that need
-it. An object that reaches more than 32 rows below the crest needs a second row of masks, and one
+it. An object that reaches more than 64 rows below the crest needs a second row of masks, and one
 that is hidden completely is not shown at all.
 
-If the sprites run short, a small change of the platform would do without the mask: a bottom limit
-for each sprite, the row of the grid from which it is not drawn. A crest is always a straight
-row in this kind of picture, so one number is enough. It needs 9 of the free bits 30..14 of the
-control word, with 0 for no limit, and a change of the hardware, the emulator, and nice_cpu's
-`DEVICES.md`.
+The mask is the way. If the sprites run short, the platform gets [more sprites](#sprites), as a mask
+takes many of them and one image. A bottom limit for each sprite, the row of the grid from which it
+is not drawn, would do without the mask. It was considered, and is not pursued.
 
 ### Tunnels
 
@@ -168,9 +222,9 @@ them. Two drafts, drawn in this way by [tunnel.py](doc/mockups/tunnel.py):
   sideways as the road does, and the near wall hides what is around the corner.
 - **The exit** is a small bright rectangle that grows. While it is only glare, nothing outside
   needs to be drawn.
-- **The light.** The tunnel has a few dark colors of its own in the palette, since the entrance
-  shows daylight and darkness at once. A car with 16 colors has its own palette, so it can go
-  dark as it enters.
+- **The light.** The entrance shows daylight and darkness at once, so the tunnel's dark colors
+  come out of the picture's 16, by dithering. A car has its own palette, so it can go dark as it
+  enters.
 - **The cost.** In the draft, a row below the horizon has about 11 runs of one color inside the
   tunnel, and about 8 on the downhill road. This is counted in the pictures, not timed on the
   board.
@@ -178,74 +232,99 @@ them. Two drafts, drawn in this way by [tunnel.py](doc/mockups/tunnel.py):
   In a sharp bend the wall hides part of a car, and a mask of sprites along the edge of the wall
   can do that, as at a crest.
 
-The change of the platform for the crest could cover the walls too: a left, a right, and a bottom
-limit for each sprite. They take 10 + 10 + 9 = 29 bits, so one more word for each sprite, for which
-the addresses from `0xFFFD0100` are reserved. This is a larger change than the bottom limit alone,
-as it needs more memory for the sprites.
+The masks of the walls are sprites as those of the crests, out of the same [number](#sprites). A
+left, a right, and a bottom limit for each sprite were considered here too, and are not pursued.
+
+### Sprites
+
+A sprite has the pixels of the picture, and is 32 of its 640 columns. Magnified by two it is 64,
+with pixels as coarse as those of 320×256. [sprites.py](doc/mockups/sprites.py) counts what the
+three [mock-ups](#mock-ups) would take, with each object cut into sprites at its size there:
+
+| Mock-up | Magnified by two | At the picture's size |
+|---|---|---|
+| Day race | 57 sprites, 50 images | 97 sprites, 102 images |
+| Night pursuit | 54 sprites, 54 images | 124 sprites, 126 images |
+| Split screen at dusk | 72 sprites, 37 images | 106 sprites, 65 images |
+
+The platform has 128 sprites, and 128 images of 16 colors, and a mask at a crest takes 10 sprites
+more. So magnified they fit, and at the picture's size both run short in a busy scene. The player's
+car of the day race alone is 24 sprites at the picture's size, and 6 magnified.
+
+- **More sprites, with the same images.** If the sprites run short, the platform gets more of them,
+  such as 256, and keeps its 128 images. Many sprites share an image: those of a mask, the two halves
+  of a car, of which one is mirrored, and the trees on both sides of the road. The addresses are
+  there: the words of 256 sprites end at `0xFFFD01FF`, and their palettes at `0xFFFD1FFF`, in words
+  that are reserved for video today.
+- **The images are those in view.** The others wait in the RAM, 128 words each, and are loaded as
+  their objects come near. By the rate of the copy of a picture, 20 images in a frame take some
+  11000 cycles, under 1 % of it. This is not measured.
+- **Which objects are magnified** is a choice of the art, to make with the first sprites on a
+  screen.
 
 ### Frame rate and tearing
 
 The aim is 60 frames a second, with the physics run at a fixed step tied to the frame counter.
 
-A picture of the bitmap mode fits only once in the 32768 words of the screen's memory, so the
-display cannot switch between two whole pictures. It does not need to:
+A picture of the high-resolution mode takes all of the screen's memory, and the mode ignores the
+display offset, so the display cannot switch between two pictures. It does not need to:
 
-1. Draw the picture in the RAM.
+1. Draw the picture in the RAM, where it takes 40960 words, a third of it.
 2. Wait for the frame counter to change, at the start of the vertical blank.
-3. Write the positions of the sprites, and then copy the picture to the screen with
-   `nice_bitmap_copy`.
+3. Write the positions of the sprites, and then copy the picture to the screen.
 
-The copy takes 0.85 ms, 5 % of a frame, and the display takes 16 ms to show the picture, so the copy
+The copy takes 1.7 ms, 10 % of a frame, and the display takes 16 ms to show the picture, so the copy
 stays ahead of the beam and nothing tears. The sprites must be written within some 0.6 ms of the
 count, before the display reads them, so they go first.
 
-By the [road benchmark](bench/README.md), drawing and copying take at most about 23 % of a frame, so
-60 whole frames a second fit, with some 1.29 million cycles left for the sprites, the physics, the
-opponents, and the sound. This is an estimate, still to be confirmed on a board.
+By the [road benchmark](bench/README.md#the-road-in-high-resolution), drawing and copying take
+about 42 % of a frame, so 60 whole frames a second fit, with some 0.96 million cycles left for the
+sprites, the physics, the opponents, and the sound. An R6 confirms it for the road alone: the
+slowest frame is within 0.1 % of the estimate, and 600 frames of driving missed none of the
+display's.
 
 Two other ways were considered:
 
 - **Interlacing**, which draws every second row in each frame, as many games on the PlayStation 2
-  did. It would save only about a tenth of a frame. The display is not interlaced, so it shows
+  did. It would save about a fifth of a frame. The display is not interlaced, so it shows
   the rows of two moments together, and moving edges look like a comb. It may be worth another look
-  for textured 3D, where the pixels cost far more.
-- **Two pictures of the road alone.** The screen's memory holds 409 rows: 103 of a sky that both
-  share, and two roads of 153. A write of the display offset takes effect at once, also in the
-  middle of a frame, so a program could switch at the horizon. That saves the copy, but there is no
-  interrupt at a row, so the program must time the write itself.
+  for true 3D, where a picture costs far more.
+- **Two pictures of the road alone**, under a sky that both share, with a write of the display
+  offset at the horizon. That was for the bitmap mode. The high-resolution mode has no room for
+  it, and no offset.
 
-60 frames a second is the most that the display shows, and 320×256 the most that the bitmap mode
-has.
+60 frames a second is the most that the display shows, and 640×512 the most pixels that the
+platform has.
 
 ### 640×512 pixels
 
-A high-resolution mode of 640×512 pixels with 16 colors is proposed for NiceMonMEGA65, in
-[#255](https://github.com/MJoergen/NiceMonMEGA65/issues/255). It is the aim for the pseudo-3D game, and
-320×256 with 256 colors stays as an option of the build, until a trial build shows whether the board
-meets its timing with the mode.
+The game is drawn in the high-resolution mode of NiceMonMEGA65 V4.1
+([#255](https://github.com/MJoergen/NiceMonMEGA65/issues/255)): 640×512 pixels with 16 colors. This is
+decided. 320×256 with 256 colors is no longer an option of the game's build.
 
 - By the [benchmark](bench/README.md#the-road-in-high-resolution), drawing and copying the road take
-  about 42 % of a frame, so 60 whole frames a second still fit.
-- The background has 16 colors in all. The sprites bring the others: those with 16 colors have
-  palettes of their own. Those with 8 bits a pixel share the first 16 colors with the picture, so
-  their own start at 16.
+  about 42 % of a frame, so 60 whole frames a second fit.
+- The picture has 16 colors in all, and dithers between them. The sprites bring the others: those
+  with 16 colors have palettes of their own. Those with 8 bits a pixel share the first 16 colors
+  with the picture, so their own start at 16.
 - Best would be both modes in one frame: the sky with 256 colors at 320×256, and from the horizon down
   the road at 640×512. The words of the two parts do not overlap. That needs a write of the mode word
   at the right row, by the program's own timing or, better, by the hardware.
-- True 3D with textures would reach only some 12 to 15 frames a second in software. With the
-  [texture port](doc/TEXTURE_PORT.md) it reaches 30, with 32 to 42 % of the time left. The port dithers,
-  and then 16 colors are enough for textures and haze, as the
-  [pictures](bench/README.md#with-the-texture-port) show.
+- True 3D runs at 30 frames a second in this mode: in software with a color a polygon, and with
+  textures by the [texture port](doc/TEXTURE_PORT.md), as in [True 3D later](#true-3d-later). Both
+  dither, and then 16 colors are enough for textures and haze, as the
+  [pictures](bench/README.md#flat-in-high-resolution) show.
 
-The palette is 256 colors, so it is also used for effects that cost no drawing: night and dusk
-by changing the palette, and flashes when a car is hit.
+The picture's 16 colors and the sprites' palettes are also used for effects that cost no drawing:
+night and dusk by changing them, and flashes when a car is hit.
 
 ## Game play
 
 ### Mock-ups
 
 Drafts of what the player could see. They are ideas, not a design to commit to, and those in
-[Hills](#hills) and [Tunnels](#tunnels) belong with them. The images, also enlarged 4×, and the
+[Hills](#hills) and [Tunnels](#tunnels) belong with them. They are drawn at 320×256 pixels, from
+before the high-resolution mode. The images, also enlarged 4×, and the
 scripts that draw them are in [doc/mockups](doc/mockups).
 
 | Day race | Night pursuit | Split screen at dusk |
@@ -296,7 +375,8 @@ two steps a frame.
 To build in this order, each one a version that can be played:
 
 1. One car, one track with hills, alone against the clock. The physics and the road renderer,
-   which has the four limits for [tunnels](#tunnels) from the start.
+   which has the four limits for [tunnels](#tunnels) from the start, by the
+   [five rules](#what-keeps-true-3d-and-the-texture-port-open).
 2. Opponents, driven by the computer, that follow a line along the road, with a little
    rubber-banding so the race stays close.
 3. Several cars, with clearly different handling. Made-up cars, not real models.
@@ -310,11 +390,13 @@ To build in this order, each one a version that can be played:
 
 ## Open questions
 
-- Does the board confirm the estimates of the [road benchmark](bench/README.md)? By them, C is fast
-  enough for the road, with no assembly.
+- Does the mask stay on the crest while both move? On an R6 it works with a picture that stands
+  still. In the game, the sprites and the picture change in the same frame.
 - How much of a frame do many sprites take, with the choice of their sizes and the loading of their
   images?
-- Do the sprite images fit? The sprites' memory holds 128 images of 32×32 pixels with 16 colors, or
-  64 with 8 bits a pixel, for all the cars, trees, and signs in all their sizes. A large object
-  takes several images. This may be a tighter limit than the 128 sprites. Ways to try: fewer sizes,
-  mirrored sprites, the hardware's magnification by two, or loading images during the race.
+- Which objects are magnified, and how many [sprites](#sprites) and images does a busy scene then
+  take? The count of the mock-ups says that 128 of each are few at the picture's size.
+- Do the program, the picture, and the images of a track fit in the 128K words of the RAM? The
+  picture takes 40960 of them, and 300 images take 38400.
+- Is a road with textures worth the [texture port](doc/TEXTURE_PORT.md)? It is not measured, and the
+  port is decided after the game plays on a board.
