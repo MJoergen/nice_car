@@ -62,7 +62,7 @@ the MEGA65. From its [doc/SYSTEM.md](https://github.com/MJoergen/NiceMonMEGA65/b
 | CPU | NICE, 32 bits, 100 MHz: about 1.67 million cycles a frame at 60 frames a second |
 | FPU | binary64, `MUL` about 15 cycles, `DIV` and `SQRT` about 40, plus the accesses |
 | Frame counter | `0xFFFFFF10`, about 60 a second, counted at the start of the vertical blank |
-| Input | `KEY(N)` in BASIC, the keyboard's state, so more keys can be held at once |
+| Input | The keys held down, at `0xFFFC0000`, so more keys can be held at once. The joystick ports are not connected, which is filed as an idea ([#277](https://github.com/MJoergen/NiceMonMEGA65/issues/277)) |
 | Sound | FM synthesizer and samples |
 
 The pictures and the sprites are not on the Nexys4DDR, so the game is for the MEGA65 only.
@@ -140,7 +140,8 @@ place:
 3. **The renderer is one call**: from the camera, the track, and the objects to a picture in the RAM
    and a list of sprites, each an image, a place, and a distance. True 3D is a second renderer
    behind the same call. A sprite manager turns the list into the sprites of the hardware: it
-   chooses their numbers, loads their images, and sets the masks.
+   chooses their numbers, loads their images, and sets the masks. The call names the part of the
+   picture to draw into, so two players on a split screen are two calls.
 4. **The physics step by the frame counter**, and not by the pictures drawn, so a renderer of 30
    frames a second changes nothing in the game.
 5. **A run of pixels is filled in one place, in a color of the port's kind**: a number of 8 bits,
@@ -263,6 +264,7 @@ car of the day race alone is 24 sprites at the picture's size, and 6 magnified.
   11000 cycles, under 1 % of it. This is not measured.
 - **Which objects are magnified** is a choice of the art, to make with the first sprites on a
   screen.
+- **Scripts draw the images**, as they draw the mock-ups: the cars, and the objects beside the road.
 
 ### Frame rate and tearing
 
@@ -370,6 +372,9 @@ two steps a frame.
 - Stripes and roadside objects that stream past.
 - A camera that lags behind the car and swings with it in a slide.
 - An engine sound whose pitch follows the revolutions, a sound for the tires when they slide.
+- Music: "Storm Drive" ([#1](https://github.com/MJoergen/nice_car/issues/1)), a player in C on the
+  FM synthesizer, called once a frame. It can give up two of its eight channels, for the engine and
+  the tires.
 - A little shaking of the picture at high speed and off the road.
 
 ### Features
@@ -388,7 +393,7 @@ To build in this order, each one a version that can be played:
    Day, dusk, and night by the palette.
 6. A championship, with points over several races.
 7. Pursuit by the police.
-8. Two players on a split screen.
+8. Two players on a split screen, each a call of the renderer with its half of the picture.
 
 ## Open questions
 
@@ -402,3 +407,7 @@ To build in this order, each one a version that can be played:
   picture takes 40960 of them, and 300 images take 38400.
 - Is a road with textures worth the [texture port](doc/TEXTURE_PORT.md)? It is not measured, and the
   port is decided after the game plays on a board.
+- Where is the handling tuned? In the window of `niceemu`, the benchmarks run at about half of a
+  board's speed on the PC that measured them
+  ([nice_cpu#263](https://github.com/MJoergen/nice_cpu/issues/263)). Until it keeps a board's rate,
+  the car is driven on the board.
