@@ -31,7 +31,9 @@
 
 // Built with PORT, it draws the textures with the texture port (port.h), and
 // the phases are transform, setup, draw, and copy. With HIRES too, the
-// picture is 640 by 512 pixels of 16 colors, dithered.
+// picture is 640 by 512 pixels of 16 colors, dithered. With SOLID as well, it
+// leaves the port alone, and draws every polygon in one color: true 3D in the
+// high-resolution mode on a system without the port.
 
 #define MOST 64 // the most frames of a run that measures, a lap
 #include "common.h"
@@ -663,9 +665,11 @@ static inline void raster(int kind)
             flat_span(kind, (uint8_t *)frame + y * ROW, W, color);
     }
     for (int i = 0; i < npolys; i++) {
+#ifndef SOLID
         if (kind != PLAIN && polys[i].tex)
             draw_poly(kind, &polys[i], 1);
         else
+#endif
             draw_poly(kind, &polys[i], 0);
     }
 }
@@ -694,7 +698,7 @@ int main(void)
     if (step < 0)
         step = 100003;
     int pos = start_frame < 0 ? 0 : (int)((long long)start_frame * step % lap);
-#ifdef PORT
+#if defined(PORT) && !defined(SOLID)
     if (!port_there()) {
         printf("the system has no texture port\n");
         return 0;

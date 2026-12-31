@@ -2,14 +2,16 @@
 
 - [The pseudo-3D road](#the-pseudo-3d-road), `road.c`: 60 frames a second fit easily.
 - [The road in high resolution](#the-road-in-high-resolution), `road.c` again: so they do at 640×512
-  pixels, in a mode that is only proposed yet.
+  pixels, which an R6 confirms.
 - [True 3D](#true-3d), `poly.c`: with textures at 30 frames a second, and flat-shaded at 60, in
   software.
+- [Flat, in high resolution](#flat-in-high-resolution), `poly.c` again: flat-shaded at 30 frames a
+  second at 640×512 pixels, in software.
 - [With the texture port](#with-the-texture-port), `poly.c` again: textures at 60 frames a second, or at
   30 with 640×512 pixels, with a device that is only proposed yet.
 
-They are in C, and share `common.h`. All the cycles here are estimates of nice_cpu's model, and not
-measurements on a board.
+They are in C, and share `common.h`. The cycles here are estimates of nice_cpu's model, and not
+measurements on a board, but where a board is named.
 
 ## The pseudo-3D road
 
@@ -44,9 +46,9 @@ ran only on the five frames above.
 
 ## The road in high resolution
 
-A high-resolution mode of 640×512 pixels with 16 colors is proposed in nice_cpu's
-[#259](https://github.com/MJoergen/nice_cpu/issues/259) and NiceMonMEGA65's
-[#255](https://github.com/MJoergen/NiceMonMEGA65/issues/255). `hires.bin` is `road.c` built for it, with
+nice_cpu and NiceMonMEGA65 have a high-resolution mode of 640×512 pixels with 16 colors from their V4.1
+([#259](https://github.com/MJoergen/nice_cpu/issues/259),
+[#255](https://github.com/MJoergen/NiceMonMEGA65/issues/255)). `hires.bin` is `road.c` built for it, with
 the pixels of `pixels4.h` in place of `pixels8.h`.
 
 ![The same frame at 320×256 and at 640×512](hires.png)
@@ -55,19 +57,23 @@ the pixels of `pixels4.h` in place of `pixels8.h`.
 
 | Frame of the lap | Draw | Copy | Draw and copy, of a frame | Draw every second row only |
 |---|---|---|---|---|
-| 0 | 509648 | 169016 | 40.7 % | 271785 |
-| 20 | 538165 | 169016 | 42.4 % | 290692 |
-| 50 | 537287 | 169016 | 42.4 % | 289526 |
-| 80 | 534041 | 169016 | 42.2 % | 287409 |
-| 110 | 531043 | 169016 | 42.0 % | 285301 |
+| 0 | 509648 | 169003 | 40.7 % | 271785 |
+| 20 | 538165 | 169003 | 42.4 % | 290692 |
+| 50 | 537287 | 169003 | 42.4 % | 289526 |
+| 80 | 534041 | 169003 | 42.2 % | 287409 |
+| 110 | 531043 | 169003 | 42.0 % | 285301 |
 
 - **60 whole frames a second fit**, with some 58 % of the time left. There are four times the pixels,
   but twice the words, as a word holds 8 of them, and the road is mostly runs of whole words.
 - **16 colors are few.** This road takes all of them, with a sky of 7 colors and a dither. The
   sprites help: those of 4 bits a pixel have palettes of their own, on the same grid of 640×512.
 - **The picture takes 40960 words of the RAM**, a third of it, beside those of the screen.
-- No system has the mode yet. Without it the program still measures the cycles, and says that it
-  showed no picture.
+- **An R6 confirms the estimates**, with the trial build of the mode
+  ([#255](https://github.com/MJoergen/NiceMonMEGA65/issues/255#issuecomment-8221493423)): frame 20 took
+  537716 cycles to draw and 169029 to copy, the pictures had the hashes of a PC's, and in 600 frames
+  of driving none of the display's was missed.
+- On a system without the mode the program still measures the cycles, and says that it showed no
+  picture.
 
 ## True 3D
 
@@ -114,6 +120,31 @@ picture of the screen, so that there is no copy.
   On a near wall the windows bend, as in the picture.
 - The C is not tuned. The setup still takes in polygons that a coarser test could drop.
 
+### Flat, in high resolution
+
+`flat640.bin` is `poly.c` at 640×512 pixels with 16 colors, with every polygon in one color: what
+true 3D can be in the high-resolution mode without the texture port. A color is one of the 32 at 8
+levels of haze, dithered to the 16 of the picture by the table of `dither.py`, as the port would do it.
+A span is then whole words of 8 pixels, as a row of the road is.
+
+![The slowest frame: flat, and with the texture port](flat.png)
+
+`make cycles-flat` estimates the same three frames. The draw phase is the edges and the pixels:
+
+| Frame | Transform | Setup | Draw | Copy | All | Of a frame at 60 | At 30 |
+|---|---|---|---|---|---|---|---|
+| 26 | 181493 | 301355 | 822311 | 169003 | 1474162 | 88 % | 44 % |
+| 58 | 182746 | 301540 | 910459 | 169003 | 1563748 | 94 % | 47 % |
+| 14 | 182711 | 305487 | 1026682 | 169003 | 1683883 | 101 % | 51 % |
+
+- **Flat-shaded 3D runs at 30 frames a second at 640×512**, with 49 to 56 % of the time left, and
+  needs no port.
+- **60 is out of reach as it is.** The slowest frame alone takes all of a frame of the display, with
+  nothing left for the game. The drawing is 3443 spans in that frame, some 300 cycles each, so the
+  edges cost more than the pixels, and the C is not tuned.
+- With the port, the same frames take 1.93 to 2.27 million cycles, below: the textures cost 0.46 to
+  0.59 million cycles more, and the rate is 30 either way.
+
 ### With the texture port
 
 The [texture port](../doc/TEXTURE_PORT.md) is a proposed device that turns the two ends of a span into
@@ -143,7 +174,8 @@ waits for the port:
 - The timing of the port is an assumption, as there is no hardware of it yet.
 
 `nice_cpu.patch` adds to nice_cpu the port, the high-resolution mode, and the port's timing in
-`pipecycles.py`. It is an experiment for these benchmarks, made for nice_cpu's commit `452024b`:
+`pipecycles.py`. It is an experiment for these benchmarks, made for nice_cpu's commit `452024b`, from
+before V4.1 had the mode:
 
     git clone https://github.com/MJoergen/nice_cpu nice_cpu_port
     git -C nice_cpu_port checkout 452024b
@@ -171,7 +203,9 @@ The line of input has up to four numbers, which the top of `road.c` explains:
 
 `build/hires_mon.bin` and `build/hires.bin` take the same lines as the road.
 
-The port's programs need the port, and without it only say that it is not there.
+`build/flat640_mon.bin` and `build/flat640.bin` take the first four numbers of the true 3D's lines,
+below: `300 1 300` drives for 300 frames, and 599 of the display are 30 frames a second. The port's
+programs take them too, but need the port, and without it only say that it is not there.
 
 For the true 3D they are `build/poly_mon.bin` and `build/poly.bin`, and the lines are:
 
@@ -195,5 +229,6 @@ The Makefile needs [nice_cpu](https://github.com/MJoergen/nice_cpu), with its em
     make NICE_CPU=../../nice_cpu -j4 cycles      # the table of the road
     make NICE_CPU=../../nice_cpu -j4 cycles-hires # that of the road in high resolution
     make NICE_CPU=../../nice_cpu -j3 cycles-poly # the table of true 3D, in a minute
+    make NICE_CPU=../../nice_cpu -j3 cycles-flat # and that of flat640
     make NICE_CPU=../../nice_cpu_port -j4 test-port   # the pictures with the texture port
     make NICE_CPU=../../nice_cpu_port -j4 cycles-port # and the table

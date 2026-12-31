@@ -5,9 +5,9 @@
 #include <stdio.h>
 
 // The picture is that of the bitmap mode, or with HIRES that of the
-// high-resolution mode, mode 3 of the mode word, which is only proposed yet
-// (nice_cpu's issue #259 and NiceMonMEGA65's #255): 640 by 512 pixels of 4
-// bits, the leftmost pixel of a word in its low bits, and 80 words a row.
+// high-resolution mode, mode 3 of the mode word, which nice_cpu and
+// NiceMonMEGA65 have from V4.1: 640 by 512 pixels of 4 bits, the leftmost
+// pixel of a word in its low bits, and 80 words a row.
 #ifdef HIRES
 #define W 640 // the columns
 #define H 512 // the rows

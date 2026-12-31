@@ -19,17 +19,24 @@ static const uint8_t bayer[4][4] = {
 
 #define port_set(i, v) nice_poke(TEX_X + (i), (uint32_t)(v))
 #define port_next() nice_peek(TEX_GO)
+#ifdef SOLID // no span has a texture, so nothing asks for the port, or writes to it
+static void port_texels(int i, uint32_t w) { (void)i, (void)w; }
+static void port_dither(int i, uint32_t w) { (void)i, (void)w; }
+#else
 static int port_there(void) { return nice_peek(TEX_X) == TEX_SIGNATURE; }
 static void port_texels(int i, uint32_t w) { nice_poke(TEX_TEXELS + (unsigned)i, w); }
 #ifdef HIRES
 static void port_dither(int i, uint32_t w) { nice_poke(TEX_TABLE + (unsigned)i, w); }
+#endif
 #endif
 
 #else
 
 static struct { int32_t reg[8]; int x; uint32_t table[256], texels[16384]; } port;
 
+#ifndef SOLID
 static int port_there(void) { return 1; }
+#endif
 static void port_texels(int i, uint32_t w) { port.texels[i] = w; }
 #ifdef HIRES
 static void port_dither(int i, uint32_t w) { port.table[i] = w; }
