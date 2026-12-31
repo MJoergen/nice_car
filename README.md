@@ -255,7 +255,9 @@ car of the day race alone is 24 sprites at the picture's size, and 6 magnified.
   such as 256, and keeps its 128 images. Many sprites share an image: those of a mask, the two halves
   of a car, of which one is mirrored, and the trees on both sides of the road. The addresses are
   there: the words of 256 sprites end at `0xFFFD01FF`, and their palettes at `0xFFFD1FFF`, in words
-  that are reserved for video today.
+  that are reserved for video today. It is filed as an idea
+  ([#276](https://github.com/MJoergen/NiceMonMEGA65/issues/276)), and waits until the game needs
+  it.
 - **The images are those in view.** The others wait in the RAM, 128 words each, and are loaded as
   their objects come near. By the rate of the copy of a picture, 20 images in a frame take some
   11000 cycles, under 1 % of it. This is not measured.
