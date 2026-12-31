@@ -4,8 +4,8 @@ How nice_car, a car racing game for the MEGA65 under NiceMonMEGA65, is to be bui
 the architecture, and the stages. [README.md](README.md) has the design, with its measurements and
 its reasons, which this plan does not repeat.
 
-This is a draft of 2026-12-31. Nothing of the game is written yet. The code so far is the
-[benchmarks](bench/README.md) and the scripts of the [mock-ups](doc/mockups).
+This is a draft of 2026-12-31. [V0.1](#v01-the-drive) is written, and its tests pass on the PC and in
+niceemu. It has not run on a board, and no person has judged how it drives.
 
 ## Decisions
 
@@ -27,7 +27,7 @@ Taken by 2026-12-31.
 | Split screen | It stays a feature. The renderer's call names its part of the picture from the first version. | Cheap now, and a change of every drawing routine later. |
 | HUD | The place, the lap and the times, the speed, and a small map of the whole circuit, as in the [mock-up](README.md#mock-ups) of the day race. It is drawn into the picture, and not made of sprites. | The images of the sprites are the scarce resource, and the pixels of a HUD cost little ([The HUD](#the-hud)). |
 | Tracks | Made up, and built by a tool on the PC from a description. A circuit closes. Plain circuits first, and [bridges, crossings, and forks](README.md#bridges-crossings-and-forks) later, which the code allows for from the first version. | Rule 1 of the five: a track that closes can be drawn in true 3D too. A step along the track through one function costs nothing now, and a change of every loop later. |
-| Tuning | The handling is tuned on the R6. | In its window, niceemu runs at about half of a board's speed on the PC of the measurements ([nice_cpu#263](https://github.com/MJoergen/nice_cpu/issues/263)). |
+| Tuning | The handling is tuned in the window of niceemu, by `make play`, and confirmed on the R6. | From nice_cpu V4.2 the window shows the game in real time ([nice_cpu#263](https://github.com/MJoergen/nice_cpu/issues/263)), and the R6 is shared with other work. |
 
 The rows Language and Program, and how the HUD is drawn, are suggestions of this draft. They stand
 until they are changed.
@@ -40,6 +40,10 @@ until they are changed.
 
 The game is for the MEGA65 alone, as the Nexys4DDR has no pictures and no sprites.
 
+`make play` needs a nice_cpu of V4.2, on its branch `dev-V4.2` until it is released, whose window is
+fast enough ([nice_cpu#263](https://github.com/MJoergen/nice_cpu/issues/263)). `make emu` builds that
+window into `build/`. All else works with V4.1.
+
 Ideas that are filed for the platform. No stage waits for one of them:
 
 | Issue | What | When it matters |
@@ -47,7 +51,6 @@ Ideas that are filed for the platform. No stage waits for one of them:
 | [NiceMonMEGA65#276](https://github.com/MJoergen/NiceMonMEGA65/issues/276) | 256 sprites, with the same 128 images | If V0.2 shows that 128 run short |
 | [NiceMonMEGA65#277](https://github.com/MJoergen/NiceMonMEGA65/issues/277) | The two joystick ports | Nicer from V0.1 on, and for two players |
 | [NiceMonMEGA65#256](https://github.com/MJoergen/NiceMonMEGA65/issues/256) | The texture port | After V1.0, if at all |
-| [nice_cpu#263](https://github.com/MJoergen/nice_cpu/issues/263) | A window of niceemu that keeps a board's rate | For tuning without the board |
 
 The PC needs:
 
@@ -72,18 +75,19 @@ The PC needs:
       road.c            the pseudo-3D renderer behind it
       sprites.c         the sprite manager: numbers, images, masks
       hud.c             digits and bars in the picture
+      game.c            the state of the game, the camera, and the laps
       sound.c           the engine and the tires, with storm_drive.h of #1
     tracks/             the descriptions of the tracks, as text
     art/                the scripts that draw the cars and the objects
     tools/track.py      a description -> the track's tables, and its map, also for the HUD
     tools/art.py        the scripts' pictures -> images of 32×32 pixels, palettes, and their table
-    tools/board.py      the game on the board, for its tests
+    tools/tables.py     the sine, the tire, the colors with their dither, and the glyphs
+    tools/drive.py      a recorded drive -> C, or a file of keys for niceemu
+    tools/board.py      the game on the board, for its tests (not written yet)
     tests/              tests in Python, and the recorded drives that they play
     bench/              the benchmarks, as they are
     doc/                the texture port's specification, and the mock-ups
-    Makefile            test, cycles, play, load, card, board-test
-
-The names of the files in `src/` are a first guess, and the layers below are what counts.
+    Makefile            test, cycles, emu, play, load, record; card and board-test are to come
 
 ## Architecture
 
@@ -130,7 +134,7 @@ the game is built for the PC with no other change, as the benchmarks are.
 
 ### The renderer's call
 
-One call draws one view. A sketch, which V0.1 settles:
+One call draws one view. In short, and `src/render.h` has it in full:
 
 ```c
 // The part of the picture to draw into, in pixels: all of it, or half of it for a split screen
@@ -304,8 +308,26 @@ Its tests:
 
 It is done when those pass, and the car is fun to drive on the R6, by a person.
 
-It records here: the cycles of the slowest frame, the words of the program and of its memory, and
-the sprites and the images of the car.
+It records, on 2026-12-31:
+
+| What | Value |
+|---|---|
+| The slowest of 223 frames along the drive, by `make cycles` | 52.8 % of a frame: 0.706 million cycles for the drawing, 0.171 million for the sprites and the copy, and 3100 for the physics |
+| The program and its memory, under the monitor | 86592 words, of which the picture takes 40960 and the mountains 8192. A program has 120K |
+| The car | 4 frames, 0, 6, 13, and 22 degrees, at the picture's size: 101 images, and up to 32 sprites |
+| The handling | 0 to 100 km/h in 3.5 s, a top speed of 257 km/h, 39 m to stop from 108 km/h, 1.25 g in a turn |
+| The circuit | 2528 m, with 16 m of height and two crests. The driver of the recording takes 1:08.6 |
+
+- **The car takes 101 of the 128 images**, so V0.2 has to load the car's images as it turns, or to
+  magnify it, before anything stands beside the road.
+- **A key asks for a slip angle** of the front tires, just under the peak of their grip, and the
+  wheels follow a slide by themselves. A first version, where a key set the angle of the wheels,
+  spun at 130 km/h and did not recover.
+- **The drive is recorded by a driver in the program** (`make record`): two laps, then onto the
+  grass, a stop, and back. A person's drive can take its place.
+
+Left to do, once the R6 is free: the recorded drive on it, with the 10 minutes that miss no frame,
+which needs `make board-test`, and a person who drives.
 
 ### V0.2: the roadside
 
@@ -389,10 +411,9 @@ a new recording, which is then the expected one.
 
 ## Risks and open questions
 
-- **The handling is tuned on the board alone.** The window of niceemu is too slow for it
-  ([nice_cpu#263](https://github.com/MJoergen/nice_cpu/issues/263)), and the R6 is shared with
-  other work. If that holds V0.1 up, a window for the PC's own build is the way out: the platform
-  layer makes it possible, and it is not planned.
+- **The window has little room.** With the sprites, niceemu of V4.2 keeps 79 % of a board's steps a
+  second on the PC of the measurements. `make play` runs 40 million a second in place of 57, which
+  is real time as long as a frame of the game takes less than some 70 % of a board's.
 - **Steering with keys.** A key is all or nothing, so the driving aids must make the steering
   smooth. V0.1 answers whether they do. Joysticks have the same switches, so
   [#277](https://github.com/MJoergen/NiceMonMEGA65/issues/277) changes the comfort, not this.

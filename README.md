@@ -5,6 +5,10 @@ This brings to life the good old well-known and highly appreciated car racing ga
 C64 and Amiga (see [Inspiration](#inspiration)), as well as draw inspiration from the Need For
 Speed series from EA games.
 
+The first version, [V0.1](PLAN.md#v01-the-drive), is being built: one car on one circuit. `make help` lists
+what there is, and `make emu` and then `make play` drive it in a window: the cursor keys steer,
+accelerate, and brake, and Esc ends it.
+
 Two questions to address:
 1. How to make the most out of the graphical capabilities of the NICE platform (resolution and frame rate).
 2. How to achieve good game play, and which features to support.
@@ -450,7 +454,3 @@ To build in this order, each one a version that can be played. [PLAN.md](PLAN.md
   picture takes 40960 of them, and 300 images take 38400.
 - Is a road with textures worth the [texture port](doc/TEXTURE_PORT.md)? It is not measured, and the
   port is decided after the game plays on a board.
-- Where is the handling tuned? In the window of `niceemu`, the benchmarks run at about half of a
-  board's speed on the PC that measured them
-  ([nice_cpu#263](https://github.com/MJoergen/nice_cpu/issues/263)). Until it keeps a board's rate,
-  the car is driven on the board.

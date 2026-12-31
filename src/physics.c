@@ -1,0 +1,146 @@
+#include "physics.h"
+#include "tables_math.h"
+
+// The car. Forces are for each kilogram of it, so they are in m/s^2.
+#define GRAVITY FIX(9.81)
+#define FRONT FIX(1.2)       // metres from its middle to the front axle
+#define REAR FIX(1.3)        // and to the rear one
+#define BASE FIX(2.5)        // the wheelbase
+#define GRIP_ROAD FIX(13.0)  // the most sideways force, 1.3 g
+#define GRIP_GRASS FIX(6.0)
+#define DRAG 34              // 0.00052 of the square of the speed, in 16.16
+#define ROLL FIX(0.15)
+#define ENGINE_BRAKE FIX(0.8)
+#define BRAKE FIX(11.0)
+#define SLOWEST FIX(5.0)     // slip angles are as at this speed below it, so the car can stand
+#define BACKWARD FIX(5.0)    // the most speed in reverse
+#define EDGE FIX(24.0)       // the metres from the middle of the road that the car can get to
+
+// The driving aids
+#define SLIP FIX(0.11)       // the slip angle that a key asks of the front tires, just under their peak
+#define STEER_MOST FIX(0.45) // how far the wheels turn
+#define CATCH FIX(0.85)      // how much the wheels follow a slide by themselves
+#define CALM FIX(2.0)        // the damping of the spin, a second
+#define REAR_GRIP FIX(1.08)  // the rear tires grip more, so the car runs wide before it spins
+
+// The speed of each gear at 7000 revolutions a minute, in m/s, and its force
+// at the most torque. The power is about 180 W for each kilogram.
+static const Fix gear_speed[GEARS + 1] = { 0, FIX(18), FIX(29), FIX(41), FIX(55), FIX(73) };
+static const Fix gear_force[GEARS + 1] = { 0, FIX(12.4), FIX(7.9), FIX(5.6), FIX(4.2), FIX(3.2) };
+// The torque at 0, 1000, and so on to 8000 revolutions a minute, of the most
+static const Fix torque[9] = {
+    FIX(0.60), FIX(0.65), FIX(0.76), FIX(0.88), FIX(0.96), FIX(1.0), FIX(0.97), FIX(0.86), 0
+};
+#define UP FIX(6.8)          // the automatic gearbox: thousands of revolutions a minute
+#define DOWN FIX(4.0)
+#define SHIFT 9              // the steps that a change of gears takes
+
+// The part of a tire's grip that it gives at a slip angle
+static Fix tire(Fix slip)
+{
+    Fix a = fix_abs(slip);
+    if (a >= FIX(1.0) - 1)
+        a = FIX(1.0) - 1;
+    int i = a >> 10;
+    Fix f = tire_table[i] + (Fix)(((tire_table[i + 1] - tire_table[i]) * (a & 1023)) >> 10);
+    return slip < 0 ? -f : f;
+}
+
+void car_start(Car *car, const Track *track, int seg, Fix across)
+{
+    const Segment *s = &track->segments[seg];
+    *car = (Car){ .x = s->x + fix_mul(across, s->cos), .y = s->y - fix_mul(across, s->sin),
+                  .heading = s->heading, .gear = 1, .place = { seg, 0, across } };
+}
+
+// The force of the engine, with the automatic gearbox
+static Fix engine(Car *car, int gas)
+{
+    car->rpm = fix_mul(fix_div(car->speed < 0 ? 0 : car->speed, gear_speed[car->gear]), FIX(7.0));
+    if (car->shift > 0) {
+        car->shift--;
+        return 0;
+    }
+    if (car->rpm > UP && car->gear < GEARS)
+        car->gear++, car->shift = SHIFT;
+    else if (car->rpm < DOWN && car->gear > 1 && car->speed < fix_mul(gear_speed[car->gear - 1], FIX(0.8)))
+        car->gear--, car->shift = gas ? SHIFT / 2 : 0;
+    if (!gas)
+        return car->speed > 0 ? -ENGINE_BRAKE : 0;
+    int i = car->rpm >> 16;
+    if (i > 7)
+        return 0;
+    Fix t = torque[i] + fix_mul(torque[i + 1] - torque[i], car->rpm & 0xFFFF);
+    return fix_mul(gear_force[car->gear], t);
+}
+
+// The angle of the wheels. A key asks for a slip angle of the front tires, and
+// the wheels follow by themselves where these go, so they never slip more
+// than they grip, and turn against a slide.
+static void steering(Car *car, unsigned keys)
+{
+    int way = !!(keys & KEY_RIGHT) - !!(keys & KEY_LEFT);
+    // All the way in 1/5 s, and back a little faster
+    car->ask = fix_toward(car->ask, way * SLIP, SLIP / (way ? 12 : 8));
+    Fix u = fix_abs(car->speed) < SLOWEST ? SLOWEST : fix_abs(car->speed);
+    Fix goes = car->speed > 0 ? fix_div(car->side + fix_mul(FRONT, car->spin), u) : 0;
+    // A slow car turns as its wheels point, and not by slip.
+    Fix slow = u < FIX(15) ? fix_mul(FIX(15) - u, FIX(0.25)) : 0;
+    car->steer = fix_clamp(car->ask + fix_mul(car->ask, slow) + fix_mul(CATCH, goes), -STEER_MOST, STEER_MOST);
+}
+
+void car_step(Car *car, const Track *track, unsigned keys)
+{
+    const Segment *s = &track->segments[car->place.seg];
+    car->grass = fix_abs(car->place.across) > s->half + FIX(0.6);
+    Fix grip = car->grass ? GRIP_GRASS : GRIP_ROAD;
+    int gas = !!(keys & KEY_GAS), brake = !!(keys & KEY_BRAKE);
+    steering(car, keys);
+
+    // Ahead. The brake drives the car backwards once it stands.
+    Fix u = car->speed, v = car->side;
+    Fix ahead = engine(car, gas && !brake), against = ROLL + fix_mul(fix_mul(u, u), DRAG);
+    if (car->grass)
+        against += FIX(1.0) + fix_mul(fix_abs(u), FIX(0.12));
+    car->braking = brake && u > 0;
+    if (car->braking)
+        ahead = 0, against += BRAKE < grip ? BRAKE : grip;
+    else if (brake)
+        ahead = u > -BACKWARD ? -FIX(3.0) : 0;
+    ahead = fix_clamp(ahead, -grip, fix_mul(grip, FIX(0.75)));
+    ahead -= fix_mul(fix_mul(GRAVITY, track_slope(track, &car->place)), fix_cos(car->heading - s->heading));
+
+    // Sideways: the slip angles of the axles, and the forces of their tires
+    Fix w = fix_abs(u) < SLOWEST ? SLOWEST : fix_abs(u);
+    Fix front = fix_div(v + fix_mul(FRONT, car->spin) - fix_mul(car->steer, u), w);
+    Fix rear = fix_div(v - fix_mul(REAR, car->spin), w);
+    Fix ff = -fix_mul(fix_mul(grip, FIX(1.3 / 2.5)), tire(front));
+    Fix fr = -fix_mul(fix_mul(fix_mul(grip, REAR_GRIP), FIX(1.2 / 2.5)), tire(rear));
+
+    // The velocity is along the axes of the car, which turn with it.
+    u += (ahead + fix_mul(car->spin, v)) / STEPS;
+    u = fix_toward(u, 0, against / STEPS);
+    v += (ff + fr - fix_mul(car->spin, u)) / STEPS;
+    // The inertia of the spin is that of a mass at both axles, 1.2 * 1.3
+    Fix twist = fix_div(fix_mul(FRONT, ff) - fix_mul(REAR, fr), FIX(1.56));
+    car->spin += (twist - fix_mul(CALM, car->spin)) / STEPS;
+    car->speed = u, car->side = v;
+
+    car->heading += angle_of(car->spin / STEPS);
+    Fix sn = fix_sin(car->heading), cs = fix_cos(car->heading);
+    car->x += (fix_mul(u, sn) + fix_mul(v, cs)) / STEPS;
+    car->y += (fix_mul(u, cs) - fix_mul(v, sn)) / STEPS;
+    track_find(track, &car->place, car->x, car->y);
+
+    // Nothing stands beside the road yet, so a car far from it is held there
+    // and loses speed.
+    Fix over = fix_abs(car->place.across) - EDGE;
+    if (over > 0) {
+        s = &track->segments[car->place.seg];
+        if (car->place.across < 0)
+            over = -over;
+        car->x -= fix_mul(over, s->cos), car->y += fix_mul(over, s->sin);
+        car->place.across -= over;
+        car->speed -= car->speed / 16;
+    }
+}

@@ -1,0 +1,16 @@
+# The first circuit. A piece a line, and tools/track.py says what each may have.
+# Lengths are in metres, turns in degrees, climbs in metres.
+straight 200
+right 60 over 140 climb 5
+straight 120 climb 9
+left 40 over 100
+straight 140 climb -11       # over the crest
+right 90 over 140
+straight auto
+right 110 over 150 climb -3
+straight 80 climb 6
+left 60 over 140
+straight 80 climb -8         # a second crest, after a bend
+right 100 over 220 climb 2
+straight auto
+right 100 over 200
