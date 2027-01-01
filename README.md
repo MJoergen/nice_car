@@ -202,8 +202,8 @@ sprites of 16 colors, as [crest.py](doc/mockups/crest.py) does in the bitmap mod
 the programs for a board, and on an R6 the mask works as in `niceemu`. There `crest3_blink.bin`
 shows, for 2 seconds each, the mask, the picture without it, and the mask in front of the picture, a
 magenta band. All three looked right on the display, by eye, and the picture, the palettes, and the
-sprites read back over the link as they were loaded. The picture stands still, so a crest that moves
-is not tested yet.
+sprites read back over the link as they were loaded. The picture stands still there. In the game
+the crest moves, and the mask holds on the display too, by eye.
 
 | Without the mask | With the mask |
 |---|---|

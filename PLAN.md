@@ -6,7 +6,7 @@ its reasons, which this plan does not repeat.
 
 This is a draft of 2026-12-31. [V0.1](#v01-the-drive) is done, on 2027-01-01: its tests pass on the
 PC, in niceemu, and on an R6, where a person has driven it. Of [V0.2](#v02-the-roadside), parts 1 to 5 are
-built, and pass on the PC, in niceemu, and on the R6. They wait for a person's eyes.
+done too, on the same day, and part 6 waits for the sprites of any size.
 
 ## Decisions
 
@@ -399,14 +399,11 @@ It records here: the sprites and the images of the busiest frame, the most colum
 a row, its cycles, and the words of the RAM that are used. From these it is decided whether
 [#276](https://github.com/MJoergen/NiceMonMEGA65/issues/276) is asked for.
 
-Parts 1 to 5 are built, on 2027-01-01, and pass on the PC and in niceemu. On an R6 with V4.1, by
+Parts 1 to 5 are done, on 2027-01-01, and pass on the PC and in niceemu. On an R6 with V4.1, by
 `make board-test`, the drive was in the state of the PC at each of 600 seconds, and none of the
 36000 frames was missed. Part 6 waits for the sprites of any size, which niceemu does not have yet.
 The handling, with the weight transfer and the handbrake, feels good to the person who drove it.
-Still open of parts 1 to 5:
-
-- **A person's eyes:** that the mask holds at a crest that moves, and that the HUD reads well, also
-  over the white of the start line.
+To their eyes the mask holds at a crest that moves, and the HUD reads well.
 
 What parts 1 to 5 measure, with posts in place of the objects' pictures:
 
@@ -507,8 +504,6 @@ a new recording, which is then the expected one.
 - **Steering with keys.** A key is all or nothing, so the driving aids must make the steering
   smooth. V0.1 answers whether they do. Joysticks have the same switches, so
   [#277](https://github.com/MJoergen/NiceMonMEGA65/issues/277) changes the comfort, not this.
-- **The mask with a crest that moves** (V0.2). The sprites and the picture change in the same
-  frame, and each frame is right on the PC. On an R6 only a picture that stands still was tried.
 - **The sprites and the images of a busy scene** (V0.2). The mock-ups take 54 to 72 sprites where
   the objects are magnified, and 97 to 124 at the picture's size, of 128
   ([README](README.md#sprites)). With the sprites of any size they take the count of the magnified
