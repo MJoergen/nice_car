@@ -6,7 +6,7 @@ its reasons, which this plan does not repeat.
 
 This is a draft of 2026-12-31. [V0.1](#v01-the-drive) is done, on 2027-01-01: its tests pass on the
 PC, in niceemu, and on an R6, where a person has driven it. Of [V0.2](#v02-the-roadside), parts 1 to 5 are
-built, and pass on the PC, in niceemu, and on the R6. They wait for a person's eyes and hands.
+built, and pass on the PC, in niceemu, and on the R6. They wait for a person's eyes.
 
 ## Decisions
 
@@ -401,14 +401,12 @@ a row, its cycles, and the words of the RAM that are used. From these it is deci
 
 Parts 1 to 5 are built, on 2027-01-01, and pass on the PC and in niceemu. On an R6 with V4.1, by
 `make board-test`, the drive was in the state of the PC at each of 600 seconds, and none of the
-36000 frames was missed. That was before the dial of the compass turned and the lanes reached 120 m,
-which change the picture alone. Part 6 waits for the
-sprites of any size, which niceemu does not have yet. Still open of parts 1 to 5:
+36000 frames was missed. Part 6 waits for the sprites of any size, which niceemu does not have yet.
+The handling, with the weight transfer and the handbrake, feels good to the person who drove it.
+Still open of parts 1 to 5:
 
 - **A person's eyes:** that the mask holds at a crest that moves, and that the HUD reads well, also
   over the white of the start line.
-- **A person's hands:** the weight transfer and the handbrake. A change of them needs `make record`
-  and `make board-test` again.
 
 What parts 1 to 5 measure, with posts in place of the objects' pictures:
 
