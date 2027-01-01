@@ -68,7 +68,8 @@ static inline void run(uint32_t *row, const Limits *l, int x0, int x1, uint32_t 
 }
 
 // A row of the road, whose middle is at x and half its width w. ink is that
-// of the level of haze, and band 0 or 1 for the stripes.
+// of the level of haze, and band 0 or 1 for the stripes. In the two rows of
+// squares of the start line, 1 and 2, line is that row, and else 0.
 static void road_row(uint32_t *row, const Limits *l, int x, int w, const uint32_t *ink, int band,
                      int line)
 {
@@ -77,11 +78,13 @@ static void road_row(uint32_t *row, const Limits *l, int x, int w, const uint32_
     run(row, l, l->left, left - verge, INK(INK_GRASS0 + band));
     run(row, l, left - verge, left - edge, INK(INK_VERGE0 + band));
     run(row, l, left - edge, left, INK(INK_EDGE0 + band));
-    run(row, l, left, right, line ? INK(INK_LINE) : INK(INK_ROAD0 + band));
+    run(row, l, left, right, line ? COLOR_WHITE * 0x11111111u : INK(INK_ROAD0 + band));
+    for (int i = line - 1; line && i < 8; i += 2) // 8 squares across
+        run(row, l, left + (w * i >> 2), left + (w * (i + 1) >> 2), COLOR_DARK * 0x11111111u);
     run(row, l, right, right + edge, INK(INK_EDGE0 + band));
     run(row, l, right + edge, right + verge, INK(INK_VERGE0 + band));
     run(row, l, right + verge, l->right, INK(INK_GRASS0 + band));
-    if (band && w > 24) {
+    if (band && !line && w > 24) {
         int m = w / 3, t = (w >> 6) + 1;
         run(row, l, x - m - t, x - m + t, INK(INK_LINE));
         run(row, l, x + m - t, x + m + t, INK(INK_LINE));
@@ -116,14 +119,30 @@ static void sky_row(uint32_t *row, const Limits *l, int y, int up, int scroll)
 // A 16.16 of pixels that stays far from the ends of int32_t
 static Fix pixels(int64_t p) { return (Fix)(p < -(1 << 29) ? -(1 << 29) : p > 1 << 29 ? 1 << 29 : p); }
 
-void render(const Part *part, const Camera *camera, const Track *track, const Object *objects,
-            int count, uint32_t *picture, Shown *shown, int *shown_count, Crest *crests,
-            int *crest_count)
+// Puts an object into the list, which is from near to far, if it is in the part
+// from side to side. 4 metres are more than half of the widest. Of too many, the
+// farthest are left out.
+static void show(View *view, const Part *part, int kind, int image, int x, int y, Fix distance, Fix scale)
+{
+    int wide = (4 * scale >> 16) + 1, n = view->count;
+    if (x < part->x - wide || x > part->x + part->w + wide)
+        return;
+    if (n == SHOWN && view->shown[--n].distance <= distance)
+        return;
+    for (; n && view->shown[n - 1].distance > distance; n--)
+        view->shown[n] = view->shown[n - 1];
+    view->shown[n] = (Shown){ kind, image, x, y, distance, scale };
+    view->count += view->count < SHOWN;
+}
+
+void render(const Part *part, const Camera *camera, const Track *track, const Object *cars,
+            int count, uint32_t *picture, View *view)
 {
     Limits l = { part->x, part->x + part->w, part->y, part->y + part->h };
     int middle = part->x + part->w / 2;
     int horizon = part->y + HORIZON * part->h / PICTURE_H + (fix_mul(camera->pitch, FIX(FOCAL)) >> 16);
-    int seg = camera->place.seg, found = 0;
+    int seg = camera->place.seg;
+    view->count = view->crest_count = 0;
     const Segment *s = &track->segments[seg];
 
     // A camera that looks back along the track sees it the other way around.
@@ -145,6 +164,17 @@ void render(const Part *part, const Camera *camera, const Track *track, const Ob
         // Backwards, a segment's far end is its start.
         const Segment *far = &track->segments[way > 0 ? next : seg];
         Fix z2 = z + left, x2 = x + fix_mul(lean, left), h2 = far->height - camera->height;
+        for (int n = track->first_thing[seg]; n < track->first_thing[seg + 1]; n++) {
+            const Thing *t = &track->things[n];
+            // From the near end of what is left of the segment
+            Fix on = way > 0 ? t->along - (FIX(SEG) - left) : left - t->along, zt = z + on;
+            if (on < 0 || zt < NEAR)
+                continue;
+            Fix k = fix_div(FIX(FOCAL), zt), xt = x + fix_mul(lean, on) + way * t->across;
+            Fix ht = h + (Fix)((int64_t)(h2 - h) * on / left);
+            show(view, part, t->kind, 0, middle + (pixels((int64_t)xt * k >> 16) >> 16),
+                 horizon - (pixels((int64_t)ht * k >> 16) >> 16), zt, k);
+        }
         if (z2 > NEAR) {
             if (behind) { // its near end is where the picture can start
                 Fix t = z < NEAR ? fix_div(NEAR - z, z2 - z) : 0;
@@ -172,15 +202,20 @@ void render(const Part *part, const Camera *camera, const Track *track, const Ob
                 sx = pixels((int64_t)sx * 256), sw = pixels((int64_t)sw * 256);
                 int level = (i - 28) >> 3; // the haze starts at 112 m
                 const uint32_t *ink = &ink_table[(level < 0 ? 0 : level > 7 ? 7 : level) * 128];
+                // The start line has two rows of squares, which meet where the
+                // road's width is that of the middle between its ends.
+                int line = seg == 0;
+                Fix half_way = line ? (Fix)((int64_t)w0 * w1 / ((w0 >> 1) + (w1 >> 1) + 1)) : 0;
                 uint32_t *to = picture + y * PICTURE_ROW;
                 for (; y >= row; y--, to -= PICTURE_ROW, px -= sx, pw -= sw)
-                    road_row(to, &l, px >> 16, pw >> 16, ink + (y & 3), band, seg == 0);
+                    road_row(to, &l, px >> 16, pw >> 16, ink + (y & 3), band,
+                             line ? 1 + (pw > half_way) : 0);
                 l.bottom = row;
                 hidden = 0;
             } else if (y1 > y0 && !hidden && l.bottom < part->y + part->h) {
                 hidden = 1; // the road goes down behind the last row drawn
-                if (found < CRESTS)
-                    crests[found++] = (Crest){ l.bottom, z };
+                if (view->crest_count < CRESTS)
+                    view->crests[view->crest_count++] = (Crest){ l.bottom, z };
             }
             y0 = y1, x0 = x1, w0 = w1;
         }
@@ -189,23 +224,20 @@ void render(const Part *part, const Camera *camera, const Track *track, const Ob
         seg = next;
         left = FIX(SEG);
     }
-    *crest_count = found;
 
     int scroll = (int)(camera->heading >> 21); // 2048 pixels to a turn
     for (int y = l.top; y < l.bottom; y++)
         sky_row(picture + y * PICTURE_ROW, &l, y, horizon - 1 - y, scroll);
 
-    // The objects near the camera, where the road is as good as straight
+    // The cars near the camera, where the road is as good as straight
     Fix sn = fix_sin(camera->heading), cs = fix_cos(camera->heading);
-    int n = 0;
     for (int i = 0; i < count; i++) {
-        Fix dx = objects[i].x - camera->x, dy = objects[i].y - camera->y;
+        Fix dx = cars[i].x - camera->x, dy = cars[i].y - camera->y;
         Fix away = fix_mul(dx, sn) + fix_mul(dy, cs), across = fix_mul(dx, cs) - fix_mul(dy, sn);
         if (away < NEAR)
             continue;
         Fix k = fix_div(FIX(FOCAL), away);
-        shown[n++] = (Shown){ objects[i].image, middle + ((fix_mul(across, k) + 0x8000) >> 16),
-                              horizon - (fix_mul(objects[i].height - camera->height, k) >> 16), away };
+        show(view, part, SHOWN_CAR, cars[i].image, middle + ((fix_mul(across, k) + 0x8000) >> 16),
+             horizon - (fix_mul(cars[i].height - camera->height, k) >> 16), away, k);
     }
-    *shown_count = n;
 }

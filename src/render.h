@@ -21,18 +21,22 @@ typedef struct {
     Place place;
 } Camera;
 
-// A thing in the world, at a point on the ground
+// A car in the world, at a point on the ground. What stands beside the road is
+// in the track.
 typedef struct {
     Fix x, y, height;
-    int image;
+    int image; // that of its turn, as car_image gives it
 } Object;
 
-// A sprite to show: an image, the place of its object's point in the
-// picture, and its distance
+// An object to show: its kind, which is a THING_ or SHOWN_CAR, the image of a car,
+// the place in the picture of its point on the ground, its distance, and the pixels
+// of a metre there
+enum { SHOWN_CAR = THING_KINDS };
 typedef struct {
-    int image, x, y;
-    Fix distance;
+    int kind, image, x, y;
+    Fix distance, scale;
 } Shown;
+#define SHOWN 128 // the most in a list
 
 // A crest in view: its row, and its distance, for a mask
 typedef struct {
@@ -41,9 +45,15 @@ typedef struct {
 } Crest;
 #define CRESTS 8 // the most in a list
 
+// What a view has for the sprites, both from near to far
+typedef struct {
+    Shown shown[SHOWN];
+    Crest crests[CRESTS];
+    int count, crest_count;
+} View;
+
 void render_setup(void);
-void render(const Part *part, const Camera *camera, const Track *track, const Object *objects,
-            int count, uint32_t *picture, Shown *shown, int *shown_count, Crest *crests,
-            int *crest_count);
+void render(const Part *part, const Camera *camera, const Track *track, const Object *cars,
+            int count, uint32_t *picture, View *view);
 
 #endif

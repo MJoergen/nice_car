@@ -2,7 +2,10 @@
 #include "tables_math.h"
 #include "track_first.h"
 
-const Track track_first = { track_segments, TRACK_COUNT };
+const Track track_first = {
+    track_segments, TRACK_COUNT, track_things, track_first_thing, track_checks, TRACK_CHECKS,
+    track_map, track_dots,
+};
 
 Fix fix_sin(Angle a)
 {

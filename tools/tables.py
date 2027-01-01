@@ -4,6 +4,7 @@
     python3 tables.py math > tables_math.h    the sine and the tire
     python3 tables.py ink > tables_ink.h      the colors
     python3 tables.py glyphs > glyphs.h       the digits and the letters
+    python3 tables.py gauges > gauges.h       the round parts of the HUD
 
 An ink is a color of the picture as the renderer names it: one of 32 at one of
 8 levels of haze. The table turns it into the 4 words of 8 pixels, for the rows
@@ -33,6 +34,8 @@ GLYPHS = {
     "B": "11110 10001 10001 11110 10001 10001 11110", "E": "11111 10000 10000 11110 10000 10000 11111",
     "H": "10001 10001 10001 11111 10001 10001 10001", "K": "10001 10010 10100 11000 10100 10010 10001",
     "L": "10000 10000 10000 10000 10000 10000 11111", "M": "10001 11011 10101 10101 10001 10001 10001",
+    "N": "10001 11001 11001 10101 10011 10011 10001", "-": "00000 00000 00000 01110 00000 00000 00000",
+    "R": "11110 10001 10001 11110 10100 10010 10001",
     "P": "11110 10001 10001 11110 10000 10000 10000", "S": "01111 10000 10000 01110 00001 00001 11110",
     "T": "11111 00100 00100 00100 00100 00100 00100",
 }
@@ -129,4 +132,44 @@ def write_glyphs():
     table("uint32_t", f"glyph_table[{len(out)}]", out, "0x{:08X}".format, 8)
 
 
-{"math": write_math, "ink": write_ink, "glyphs": write_glyphs}[sys.argv[1]]()
+def stencil(pixels):
+    """The words of a picture that pixels are in, as (the word from the top left
+    corner, the bits), by their places."""
+    found = {}
+    for x, y in pixels:
+        at = y * 80 + x // 8
+        found[at] = found.get(at, 0) | 15 << 4 * (x % 8)
+    return sorted(found.items())
+
+
+def write_gauges():
+    print("// Written by tools/tables.py.\n")
+    parts, size, outer, inner, middle = 24, 128, 58, 48, 63.5
+    words, starts = [], [0]
+    rings = [[] for _ in range(parts)]
+    for y in range(size):
+        for x in range(size):
+            u, v = x - middle, middle - y
+            # Clockwise from the lower left, three quarters of a turn
+            a = (math.degrees(math.atan2(u, v)) + 135) % 360 / 270 * parts
+            if inner <= math.hypot(u, v) < outer and a < parts and 0.1 <= a % 1 < 0.9:
+                rings[int(a)].append((x, y))
+    for r in rings:
+        words += stencil(r)
+        starts.append(len(words))
+    print(f"// The dial of the revolutions, {size} by {size} pixels, in {parts} parts: the words of each\n"
+          f"// from the dial's top left corner, and their bits")
+    print(f"#define DIAL_PARTS {parts}")
+    table("uint16_t", f"dial_starts[{parts + 1}]", starts, str, 13)
+    table("uint16_t", f"dial_at[{len(words)}]", [w[0] for w in words], str, 16)
+    table("uint32_t", f"dial_mask[{len(words)}]", [w[1] for w in words], "0x{:08X}".format, 8)
+    half = 24
+    ring = stencil((x, y) for y in range(2 * half) for x in range(2 * half)
+                   if 21.5 <= math.hypot(x - half + 0.5, y - half + 0.5) < 23.8)
+    print(f"\n// The ring of the compass in the same way, and the pixels from its corner to its middle")
+    print(f"#define RING_MIDDLE {half}\n#define RING_WORDS {len(ring)}")
+    table("uint16_t", "ring_at[RING_WORDS]", [w[0] for w in ring], str, 16)
+    table("uint32_t", "ring_mask[RING_WORDS]", [w[1] for w in ring], "0x{:08X}".format, 8)
+
+
+{"gauges": write_gauges, "math": write_math, "ink": write_ink, "glyphs": write_glyphs}[sys.argv[1]]()

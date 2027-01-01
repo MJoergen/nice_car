@@ -5,7 +5,8 @@ the architecture, and the stages. [README.md](README.md) has the design, with it
 its reasons, which this plan does not repeat.
 
 This is a draft of 2026-12-31. [V0.1](#v01-the-drive) is done, on 2027-01-01: its tests pass on the
-PC, in niceemu, and on an R6, where a person has driven it.
+PC, in niceemu, and on an R6, where a person has driven it. Of [V0.2](#v02-the-roadside), parts 1 to 5 are
+built, and pass on the PC and in niceemu. They wait for the R6 and a person's eyes.
 
 ## Decisions
 
@@ -86,7 +87,7 @@ The PC needs:
     art/                the scripts that draw the cars and the objects
     tools/track.py      a description -> the track's tables, and its map, also for the HUD
     tools/art.py        the scripts' pictures -> images of 32×32 pixels, palettes, and their table
-    tools/tables.py     the sine, the tire, the colors with their dither, and the glyphs
+    tools/tables.py     the sine, the tire, the colors with their dither, the glyphs, and the HUD's dials
     tools/drive.py      a recorded drive -> C, or a file of keys for niceemu
     tests/              tests in Python, and the recorded drives that they play
     bench/              the benchmarks, as they are
@@ -144,16 +145,20 @@ One call draws one view. In short, and `src/render.h` has it in full:
 // The part of the picture to draw into, in pixels: all of it, or half of it for a split screen
 typedef struct { int x, y, w, h; } Part;
 
-// A sprite to show: an image, the place of its top left corner, and its distance
-typedef struct { int image, x, y, distance; } Shown;
+// An object to show: its kind, the image of a car, its point on the ground in the picture,
+// its distance, and the pixels of a metre there
+typedef struct { int kind, image, x, y; Fix distance, scale; } Shown;
 
 // A crest in view: its row, and its distance, for a mask
-typedef struct { int row, distance; } Crest;
+typedef struct { int row; Fix distance; } Crest;
+
+// What a view has for the sprites, both from near to far
+typedef struct { Shown shown[SHOWN]; Crest crests[CRESTS]; int count, crest_count; } View;
 
 void render(const Part *part, const Camera *camera, const Track *track,
-            const Object *objects, int count,   // the cars and what stands beside the road
+            const Object *cars, int count,      // what stands beside the road is in the track
             uint32_t *picture,                  // 80 words a row, in the RAM
-            Shown *shown, int *shown_count, Crest *crests, int *crest_count);
+            View *view);
 ```
 
 - **It draws all of its part**, the sky too, so the picture needs no clearing.
@@ -162,7 +167,7 @@ void render(const Part *part, const Camera *camera, const Track *track,
 - **It fills a run of pixels in one place**, in a color of 8 bits that a table turns into dithered
   words, by rule 5.
 - **True 3D** would be a second function with the same arguments.
-- **From V0.2 a `Shown` has a scale**, the pixels of a metre at its distance, and names the kind of
+- **A `Shown` has a scale**, the pixels of a metre at its distance, and names the kind of
   its object, and not an image. The sprite manager chooses the images and the tiles, so the sizes
   of the sprites are a matter of `sprites.c` alone.
 
@@ -209,8 +214,9 @@ sprites:
   that come near, into images that no shown sprite uses.
 - **The masks.** A crest in view gets a row of 10 magnified sprites of one solid image, behind the
   foreground ([README](README.md#the-mask-at-a-crest)). They keep the magnifying in x and have no
-  width, so by the text of nice_cpu#267 they are outside its limit of a row. A height alone is
-  outside it too, and lets the row of masks cover 127 rows of the picture in place of 64.
+  width, so by the text of nice_cpu#267 they are outside its limit of a row. 64 rows are enough, as
+  a sprite that is wholly below the crest is left out. An object of part 6 has tiles of up to 127
+  rows, and then the masks need the height of 127, which is outside the limit too.
 - **Too many.** If a frame asks for more than 128 sprites, the farthest objects are left out, and
   the count is kept, so a test can fail on it. niceemu is to report the most columns of sprites on
   a row, which nice_cpu#267 limits, so a test can fail on them too.
@@ -225,7 +231,7 @@ darken the picture by dithering:
 | The lap, the time, and the best time | Top, in the middle | V0.2 |
 | The speed, the gear, and the revolutions | Bottom right | V0.2 |
 | A small map of the whole circuit, with a dot at the place of the car | Top right | V0.2 |
-| A compass, a round dial with a needle, that shows the direction in which the car drives. It is not in the mock-up | By the map, whose north is up, so the two agree; to be settled by eye | V0.2 |
+| A compass, a round dial with a needle, that shows the direction in which the car drives. It is not in the mock-up | Left of the map. North is up in both, so the two agree; to be settled by eye | V0.2 |
 | The place in the race, and the dots of the other cars on the map | Top left, and on the map | V0.4 |
 
 - **It is drawn into the picture**, after the renderer, in each frame, as the renderer draws all of
@@ -233,16 +239,18 @@ darken the picture by dithering:
   they keep their values in every palette once the rows have palettes
   ([nice_cpu#266](https://github.com/MJoergen/nice_cpu/issues/266)).
 - **The map** is drawn once, by `tools/track.py`, from the places of the segments: the outline of
-  the circuit as words of the picture, some 128×64 pixels, and a table from the place along the
+  the circuit as words of the picture, 128×96 pixels, and a table from the place along the
   track to the pixel of its dot. The game copies the outline and draws the dots. By the rate of the
-  copy of a picture, that is under 1 % of a frame. This is not measured.
+  copy of a picture, that is under 1 % of a frame. The whole HUD is measured with the frame, in
+  [V0.2](#v02-the-roadside).
 - **The sprites are in front of the picture**, so a tree at the edge of the road would pass over a
   panel. A mask hides it there, as at a crest: magnified sprites behind the foreground, over the
   panel, numbered before every object. They share the one image of the masks, which has the color
   of the picture's color 0, so that a mask does not show where the sky under a panel has that
   color. With a palette for each row, color 0 differs from row to row. The rows under a panel then
   have no pixel of value 0, as a hill has none below its crest: a palette has room for the sky's
-  color at another value. The three panels take some 8 sprites. This is not tested yet.
+  color at another value. The three panels take 18 sprites if all of them are covered.
+  `tests/sprites.c` tests it with posts all over the picture.
 - **V0.1 needs no mask**, as nothing stands beside its road.
 
 ### The physics
@@ -391,6 +399,38 @@ It records here: the sprites and the images of the busiest frame, the most colum
 a row, its cycles, and the words of the RAM that are used. From these it is decided whether
 [#276](https://github.com/MJoergen/NiceMonMEGA65/issues/276) is asked for.
 
+Parts 1 to 5 are built, on 2027-01-01, and pass on the PC and in niceemu. Part 6 waits for the
+sprites of any size, which niceemu does not have yet. Still open of parts 1 to 5:
+
+- **The R6:** `make board-test`, and `make record` if the handling changes.
+- **A person's eyes:** that the mask holds at a crest that moves, and that the HUD reads well, also
+  over the white of the start line.
+- **A person's hands:** the weight transfer and the handbrake.
+
+What parts 1 to 5 measure, with posts in place of the objects' pictures:
+
+| What | Value |
+|---|---|
+| The slowest of 234 frames along the drive, by `make cycles` | 62.6 % of a frame: 0.863 million cycles for the drawing, 0.177 million for the sprites and the copy, and 3800 for the physics |
+| The most sprites of a frame | 69 of 128, with those of the masks. An object is one sprite here |
+| The program and its memory, under the monitor | 100809 words of 120K, so some 22000 are left for the images of part 6 and the stack |
+| The images of the hardware | 64 for the car, 1 for the masks, and 31 for the posts, which part 6 takes back: 63 are free for the objects |
+| The circuit | 199 things beside it, and 3 checkpoints |
+
+- **The builds for NICE have no bounds checks** (`--no-bounds-checks`). With them the slowest frame
+  took 76.5 %, and `make play` missed 555 of 2400 frames. The PC's builds, which run the same drive,
+  have the address sanitizer in their place.
+- **The brakes in a turn.** The weight moves as if the middle of the car were 0.2 m high. With 0.3 m,
+  the brakes held in a turn at 126 km/h spun the car around in 1.5 s.
+- **A mask of one row of sprites is enough at each crest**, also without a height of 127 rows: a
+  sprite that is wholly below the crest is left out, and any other reaches at most 63 rows below it.
+  Only the columns with an object get a mask, and a panel of the HUD gets one only where a sprite
+  is over it.
+- **What is beside the road belongs to the track**, and not to the list of cars of the renderer's
+  call, as it bends with the road in the picture. The world's coordinates serve the collisions.
+- **A hit** pushes the car out, turns most of its speed into a small bounce, and turns the car about
+  the side that was hit. Each thing is a circle with a radius of its kind.
+
 ### V0.3: against the clock
 
 - **The sound:** the music, the engine, and the tires.
@@ -438,6 +478,7 @@ after V0.7.
 | The physics | Small cases with known answers, on the PC |
 | A recorded drive | A file of keys by frame, played on the PC and in niceemu with `--keys` and `--step-rate`. Both print a hash of the state each second, and the hashes must be equal |
 | The pictures | The hashes of the pictures of the same drive, equal on the PC and in niceemu |
+| The sprites | `tests/sprites.c` composes every fifth frame of the drive on the PC: no object shows below the crest before it, or on a panel of the HUD, and no mask hides what should show |
 | The cycles | `make cycles`: the slowest frames of the drive through `pipecycles.py`, against a limit |
 | The track | `tools/track.py` on tracks that close and on tracks that do not |
 | The art | `tools/art.py`: each image has at most 15 colors, and the busiest frame of the drive has at most 128 sprites and 128 images |
@@ -463,7 +504,7 @@ a new recording, which is then the expected one.
   smooth. V0.1 answers whether they do. Joysticks have the same switches, so
   [#277](https://github.com/MJoergen/NiceMonMEGA65/issues/277) changes the comfort, not this.
 - **The mask with a crest that moves** (V0.2). The sprites and the picture change in the same
-  frame. On an R6 it works with a picture that stands still.
+  frame, and each frame is right on the PC. On an R6 only a picture that stands still was tried.
 - **The sprites and the images of a busy scene** (V0.2). The mock-ups take 54 to 72 sprites where
   the objects are magnified, and 97 to 124 at the picture's size, of 128
   ([README](README.md#sprites)). With the sprites of any size they take the count of the magnified
@@ -478,9 +519,9 @@ a new recording, which is then the expected one.
   its trial build, which also sets the limit of a row. So the last part of V0.2 may wait, or fall
   back to a few sizes of each object.
 - **Sprites are not cut at an edge.** They show over all of the picture, so what must stay in
-  front of them needs a mask: the panels of the HUD, some 8 sprites (V0.2), and the line between
-  the two halves of a split screen, 10 more (V0.10). Neither is tested, but both are the mask of
-  a crest in another place.
+  front of them needs a mask: the panels of the HUD, up to 18 sprites (V0.2), and the line between
+  the two halves of a split screen, 10 more (V0.10). The first is tested on the PC, and both are the
+  mask of a crest in another place.
 - **Bridges, crossings, and forks** (V0.11) are not drawn and not measured: two roads in a row of
   the picture, a beam over the road, and traffic that crosses. The README has how a picture of
   rows can show them. A turn at a crossing and a hairpin stay out: they need true 3D.

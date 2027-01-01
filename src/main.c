@@ -58,7 +58,7 @@ int main(void)
     for (;;) {
         unsigned now = platform_wait(), passed = now - last;
         last = now;
-        sprites_show(game.car.braking);
+        sprites_show();
         platform_copy(picture);
         unsigned keys = platform_keys();
 #ifdef DRIVEN

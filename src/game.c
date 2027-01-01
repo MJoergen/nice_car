@@ -5,7 +5,7 @@
 #define BEHIND FIX(6.1) // metres from the camera to the car, and its height, as in art/car.py
 #define HEIGHT FIX(3.1)
 
-int game_crests;
+View game_view;
 
 static void eye_point(const Game *g, Fix *x, Fix *y)
 {
@@ -42,39 +42,26 @@ void game_start(Game *g)
 
 void game_step(Game *g, unsigned keys)
 {
-    int from = g->car.place.seg, count = TRACK->count;
+    int from = g->car.place.seg;
     car_step(&g->car, TRACK, keys);
     int to = g->car.place.seg;
     g->time++;
-    if (to > count / 3 && to < count * 2 / 3)
-        g->half = 1;
-    // Over the line ahead, once the car was on the other half
-    if (from > count * 2 / 3 && to < count / 3 && g->half) {
-        g->last = g->time;
-        if (!g->best || g->last < g->best)
-            g->best = g->last;
-        g->time = 0, g->half = 0, g->laps++;
+    // The segments that it came to, if it went ahead. A step is 2 of them at most.
+    int n = 0;
+    for (int seg = from; seg != to && n < 4; n++)
+        seg = track_step(TRACK, seg, 1);
+    for (int seg = from; n < 4 && seg != to;) {
+        seg = track_step(TRACK, seg, 1);
+        if (g->checks < TRACK->check_count && seg == TRACK->checks[g->checks])
+            g->checks++;
+        if (seg == 0 && g->checks == TRACK->check_count) {
+            g->last = g->time;
+            if (!g->best || g->last < g->best)
+                g->best = g->last;
+            g->time = 0, g->checks = 0, g->laps++;
+        }
     }
     camera_step(g);
-}
-
-static void digits(const Game *g, uint32_t *picture)
-{
-    char text[12];
-    hud_time(text, g->time);
-    hud_text(picture, 264, 12, text, 1);
-    if (g->last) {
-        hud_text(picture, 16, 12, "LAST", 0);
-        hud_time(text, g->last);
-        hud_text(picture, 96, 12, text, 0);
-        hud_text(picture, 432, 12, "BEST", 0);
-        hud_time(text, g->best);
-        hud_text(picture, 512, 12, text, 0);
-    }
-    text[3] = 0;
-    char *speed = hud_number(text + 3, (unsigned)(fix_mul(fix_abs(g->car.speed), FIX(3.6)) >> 16), 1);
-    hud_text(picture, 552 - 16 * (int)(text + 3 - speed), 476, speed, 1);
-    hud_text(picture, 560, 476, "KM/H", 0);
 }
 
 void game_draw(const Game *g, uint32_t *picture)
@@ -86,12 +73,9 @@ void game_draw(const Game *g, uint32_t *picture)
     // The nose shows a little of the steering before the car turns.
     Object car = { g->car.x, g->car.y, track_height(TRACK, &g->car.place),
                    car_image(g->car.heading - g->view + angle_of(g->car.steer / 4)) };
-    Shown shown[1];
-    Crest crests[CRESTS];
-    int n;
-    render(&all, &camera, TRACK, &car, 1, picture, shown, &n, crests, &game_crests);
-    digits(g, picture);
-    sprites_prepare(shown, n);
+    render(&all, &camera, TRACK, &car, 1, picture, &game_view);
+    hud_draw(picture, g, TRACK);
+    sprites_prepare(&game_view, hud_panels, HUD_PANELS, g->car.braking);
 }
 
 uint32_t game_hash(const Game *g)

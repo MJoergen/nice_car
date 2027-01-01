@@ -17,6 +17,19 @@
 #define BACKWARD FIX(5.0)    // the most speed in reverse
 #define EDGE FIX(24.0)       // the metres from the middle of the road that the car can get to
 
+// The weight that braking moves to the front axle, and the gas to the rear one: a
+// part of it for each m/s^2, the height of the middle of the car over its wheelbase
+// and the gravity. 0.2 m is lower than a real car's. With 0.3 the brakes in a fast
+// turn spin the car within a second, which is too much for keys.
+#define LOAD FIX(0.2 / 2.5 / 9.81)
+#define HAND_GRIP FIX(0.45)  // what the handbrake leaves of the rear tires' sideways grip
+#define HAND_BRAKE FIX(0.3)  // what it slows the car by, as a part of the grip
+
+// The sides of the car from its middle, for what it runs into
+#define LONG FIX(2.15)
+#define WIDE FIX(0.95)
+#define BOUNCE FIX(0.3)      // the part of the speed that it comes back with
+
 // The driving aids
 #define SLIP FIX(0.11)       // the slip angle that a key asks of the front tires, just under their peak
 #define STEER_MOST FIX(0.45) // how far the wheels turn
@@ -75,6 +88,54 @@ static Fix engine(Car *car, int gas)
     return fix_mul(gear_force[car->gear], t);
 }
 
+// Runs into what stands beside the road near the car. A thing is a circle and the
+// car a box. The side that is the least way into it is pushed out, the speed into
+// the thing turns around and most of it is lost, and the car turns about the
+// place of the hit.
+static const Fix thing_radius[THING_KINDS] = { FIX(0.5), FIX(0.2), FIX(1.2), FIX(0.8) };
+
+static void collide(Car *car, const Track *track)
+{
+    int seg = track_step(track, track_step(track, car->place.seg, -1), -1), moved = 0;
+    Fix sn = fix_sin(car->heading), cs = fix_cos(car->heading);
+    for (int i = 0; i < 5; i++, seg = track_step(track, seg, 1)) {
+        const Segment *s = &track->segments[seg];
+        for (int n = track->first_thing[seg]; n < track->first_thing[seg + 1]; n++) {
+            const Thing *t = &track->things[n];
+            Fix dx = s->x + fix_mul(t->along, s->sin) + fix_mul(t->across, s->cos) - car->x;
+            Fix dy = s->y + fix_mul(t->along, s->cos) - fix_mul(t->across, s->sin) - car->y;
+            Fix ahead = fix_mul(dx, sn) + fix_mul(dy, cs), side = fix_mul(dx, cs) - fix_mul(dy, sn);
+            Fix in = LONG + thing_radius[t->kind] - fix_abs(ahead);
+            Fix in_side = WIDE + thing_radius[t->kind] - fix_abs(side);
+            if (in <= 0 || in_side <= 0)
+                continue;
+            moved = 1;
+            if (in < in_side) { // its front or its rear
+                Fix out = ahead > 0 ? -in : in;
+                car->x += fix_mul(out, sn), car->y += fix_mul(out, cs);
+                if ((car->speed > 0) == (ahead > 0) && car->speed) {
+                    car->hits++;
+                    // A thing at its right holds the right side, so it turns there.
+                    car->spin += fix_mul(fix_mul(car->speed, side), FIX(0.06));
+                    car->speed = -fix_mul(car->speed, BOUNCE);
+                }
+            } else {
+                Fix out = side > 0 ? -in_side : in_side;
+                car->x += fix_mul(out, cs), car->y -= fix_mul(out, sn);
+                if ((car->side > 0) == (side > 0) && car->side) {
+                    car->hits++;
+                    car->spin -= fix_mul(fix_mul(car->side, ahead), FIX(0.06));
+                    car->side = -fix_mul(car->side, BOUNCE);
+                    car->speed -= car->speed / 8; // it scrapes along
+                }
+            }
+            car->spin = fix_clamp(car->spin, -FIX(3), FIX(3));
+        }
+    }
+    if (moved)
+        track_find(track, &car->place, car->x, car->y);
+}
+
 // The angle of the wheels. A key asks for a slip angle of the front tires, and
 // the wheels follow by themselves where these go, so they never slip more
 // than they grip, and turn against a slide.
@@ -96,7 +157,7 @@ void car_step(Car *car, const Track *track, unsigned keys)
     car->grass = fix_abs(car->place.across) > s->half + FIX(0.6);
     Fix grip = car->grass ? GRIP_GRASS : GRIP_ROAD;
     grip += fix_mul(grip, fix_mul(fix_mul(car->speed, car->speed), WING));
-    int gas = !!(keys & KEY_GAS), brake = !!(keys & KEY_BRAKE);
+    int gas = !!(keys & KEY_GAS), brake = !!(keys & KEY_BRAKE), hand = !!(keys & KEY_HAND);
     steering(car, keys);
 
     // Ahead. The brake drives the car backwards once it stands.
@@ -104,20 +165,26 @@ void car_step(Car *car, const Track *track, unsigned keys)
     Fix ahead = engine(car, gas && !brake), against = ROLL + fix_mul(fix_mul(u, u), DRAG);
     if (car->grass)
         against += FIX(1.0) + fix_mul(fix_abs(u), FIX(0.12));
+    if (hand)
+        ahead = 0, against += fix_mul(HAND_BRAKE, grip);
     car->braking = brake && u > 0;
     if (car->braking)
         ahead = 0, against += BRAKE < grip ? BRAKE : grip;
     else if (brake)
         ahead = u > -BACKWARD ? -FIX(3.0) : 0;
     ahead = fix_clamp(ahead, -grip, fix_mul(grip, FIX(0.75)));
+    // The weight moves with the force of the tires, in some 1/10 s
+    Fix push = u > 0 ? ahead - against : u < 0 ? ahead + against : 0;
+    car->load += (fix_mul(-fix_clamp(push, -grip, grip), LOAD) - car->load) / 6;
     ahead -= fix_mul(fix_mul(GRAVITY, track_slope(track, &car->place)), fix_cos(car->heading - s->heading));
 
     // Sideways: the slip angles of the axles, and the forces of their tires
     Fix w = fix_abs(u) < SLOWEST ? SLOWEST : fix_abs(u);
     Fix front = fix_div(v + fix_mul(FRONT, car->spin) - fix_mul(car->steer, u), w);
     Fix rear = fix_div(v - fix_mul(REAR, car->spin), w);
-    Fix ff = -fix_mul(fix_mul(grip, FIX(1.3 / 2.5)), tire(front));
-    Fix fr = -fix_mul(fix_mul(fix_mul(grip, REAR_GRIP), FIX(1.2 / 2.5)), tire(rear));
+    Fix rear_grip = fix_mul(grip, hand ? HAND_GRIP : REAR_GRIP);
+    Fix ff = -fix_mul(fix_mul(grip, FIX(1.3 / 2.5) + car->load), tire(front));
+    Fix fr = -fix_mul(fix_mul(rear_grip, FIX(1.2 / 2.5) - car->load), tire(rear));
 
     // The velocity is along the axes of the car, which turn with it.
     u += (ahead + fix_mul(car->spin, v)) / STEPS;
@@ -134,8 +201,7 @@ void car_step(Car *car, const Track *track, unsigned keys)
     car->y += (fix_mul(u, cs) - fix_mul(v, sn)) / STEPS;
     track_find(track, &car->place, car->x, car->y);
 
-    // Nothing stands beside the road yet, so a car far from it is held there
-    // and loses speed.
+    // A car far from the road is held there and loses speed.
     Fix over = fix_abs(car->place.across) - EDGE;
     if (over > 0) {
         s = &track->segments[car->place.seg];
@@ -145,4 +211,5 @@ void car_step(Car *car, const Track *track, unsigned keys)
         car->place.across -= over;
         car->speed -= car->speed / 16;
     }
+    collide(car, track);
 }

@@ -62,8 +62,8 @@ def main():
         until("the game shows its picture and the car",
               lambda: (w := link(port, "r 0xFFFFFF87 1", "r 0xFFFD0001 1")).get(0xFFFFFF87) == 0x103
               and w[0xFFFD0001] >> 31)
-        # The speed's digits, at column 520 or so of row 480, change as it drives
-        speed = ("r 0x%X 6" % (0xFFFF0000 + 486 * 80 + 63),)
+        # The speed's digits, at columns 552 to 599 of row 434, change as it drives
+        speed = ("r 0x%X 6" % (0xFFFF0000 + 434 * 80 + 69),)
         rest = link(port, *speed)
         # niceemu releases the keys at each new connection, so every look at the
         # speed holds Cursor up again, for the time until the next one.

@@ -4,15 +4,16 @@
 # The pictures: 32 along the drive, in 4 parts
 PARTS = 1 2 3 4
 # The parts of the drive that the game itself plays, with keys held down: from
-# these steps, whole seconds, this many steps. The last has the grass.
-STARTS = 0 4080 8040
+# these steps, whole seconds, this many steps. The second has a hit, and
+# the last the handbrake and the grass.
+STARTS = 0 2760 8400
 PLAYED = 840
 
 ROM = $(NICEMON)/build/rom.bin
 
-.PHONY: test-monitor test-driven test-track test-physics test-state $(STARTS:%=test-game-%) $(PARTS:%=test-pictures-%)
+.PHONY: test-monitor test-driven test-track test-physics test-sprites test-state $(STARTS:%=test-game-%) $(PARTS:%=test-pictures-%)
 
-test: test-monitor test-driven test-track test-physics test-state $(STARTS:%=test-game-%) $(PARTS:%=test-pictures-%)
+test: test-monitor test-driven test-track test-physics test-sprites test-state $(STARTS:%=test-game-%) $(PARTS:%=test-pictures-%)
 	@echo "all tests passed"
 
 test-track:
@@ -20,6 +21,10 @@ test-track:
 
 test-physics: $(BUILD)/physics
 	@$(BUILD)/physics
+
+# What the sprites and their masks show, for every fifth frame of the drive
+test-sprites: $(BUILD)/sprites
+	@$(BUILD)/sprites 0 1
 
 $(BUILD)/state.pc: $(BUILD)/replay
 	@echo s | $(BUILD)/replay > $@

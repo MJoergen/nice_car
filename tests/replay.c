@@ -99,23 +99,31 @@ static unsigned pilot(void)
     return keys;
 }
 
+static void print_keys(int steps, unsigned keys)
+{
+    printf("%d ", steps);
+    for (int i = 0; i < 5; i++)
+        if (keys >> i & 1)
+            putchar("LRGBH"[i]);
+    puts(keys ? "" : "-");
+}
+
 static void drive_alone(void)
 {
     unsigned last = 0;
     int n = 0, total = 0;
-    printf("# Steps, and the keys held: L left, R right, G gas, B brake, - none\n");
-    // Two laps, and then onto the grass, a stop, and backwards
+    printf("# Steps, and the keys held: L left, R right, G gas, B brake, H handbrake, - none\n");
+    // Two laps, and then the handbrake, the grass, a stop, and backwards
     for (;; total++) {
         unsigned k = total % 5 ? last : pilot(); // hands are not faster
         if (game.laps == 2) {
             static int after;
-            k = after < 120 ? KEY_GAS | KEY_RIGHT : after < 330 ? KEY_BRAKE : KEY_GAS | KEY_LEFT;
-            if (after++ == 480)
+            k = after < 60 ? KEY_HAND | KEY_RIGHT : after < 180 ? KEY_GAS | KEY_RIGHT : after < 390 ? KEY_BRAKE : KEY_GAS | KEY_LEFT;
+            if (after++ == 540)
                 break;
         }
         if (k != last && n) {
-            printf("%d %s%s%s%s%s\n", n, last & KEY_LEFT ? "L" : "", last & KEY_RIGHT ? "R" : "",
-                   last & KEY_GAS ? "G" : "", last & KEY_BRAKE ? "B" : "", last ? "" : "-");
+            print_keys(n, last);
             n = 0;
         }
         last = k, n++;
@@ -125,9 +133,9 @@ static void drive_alone(void)
             exit(1);
         }
     }
-    printf("%d %s%s%s%s%s\n", n, last & KEY_LEFT ? "L" : "", last & KEY_RIGHT ? "R" : "",
-           last & KEY_GAS ? "G" : "", last & KEY_BRAKE ? "B" : "", last ? "" : "-");
+    print_keys(n, last);
     fprintf(stderr, "%d steps, laps of %.2f s and %.2f s\n", total, game.last / 60.0, game.best / 60.0);
+    fprintf(stderr, "%d hits\n", (int)game.car.hits);
 }
 #endif
 
@@ -160,7 +168,7 @@ int main(void)
             h = mix(h, sprites.place, sprites.count);
             h = mix(h, sprites.control, sprites.count);
             printf("picture %d: %08X, %d sprites, %d crests\n", i + 1, (unsigned)h, sprites.count,
-                   game_crests);
+                   game_view.crest_count);
         }
     } else if (what == 'c') {
         uint32_t *w = (uint32_t *)&game;
@@ -174,7 +182,7 @@ int main(void)
         game_draw(&game, picture);
         MARK();
         MARK();
-        sprites_show(game.car.braking);
+        sprites_show();
         platform_copy(picture);
         MARK();
 #ifndef __wasm__

@@ -6,13 +6,14 @@
                                                        for niceemu --keys
 
 A line of a drive is a number of steps and the keys that are held in them: L
-left, R right, G gas, B brake, or - for none. The file for niceemu has
+left, R right, G gas, B brake, H handbrake, or - for none. The file for niceemu has
 STEPS steps from START on. They begin at frame 61, as the game built with
 REPORT does, and Esc is held at their end.
 """
 import sys
 
-KEYS = {"L": ("LEFT", 1), "R": ("RIGHT", 2), "G": ("UP", 4), "B": ("DOWN", 8)}
+KEYS = {"L": ("LEFT", 1), "R": ("RIGHT", 2), "G": ("UP", 4), "B": ("DOWN", 8),
+        "H": ("SPACE", 16)}
 FIRST = 61
 
 

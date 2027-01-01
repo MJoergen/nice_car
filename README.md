@@ -5,9 +5,11 @@ This brings to life the good old well-known and highly appreciated car racing ga
 C64 and Amiga (see [Inspiration](#inspiration)), as well as draw inspiration from the Need For
 Speed series from EA games.
 
-The first version, [V0.1](PLAN.md#v01-the-drive), is done: one car on one circuit. `make help` lists
-what there is, and `make emu` and then `make play` drive it in a window: the cursor keys steer,
-accelerate, and brake, and Esc ends it.
+The first version, [V0.1](PLAN.md#v01-the-drive), is done: one car on one circuit. Of
+[V0.2](PLAN.md#v02-the-roadside) the HUD, the laps with their checkpoints, and posts beside the road
+that the car can hit are built. `make help` lists what there is, and `make emu` and then `make play`
+drive it in a window: the cursor keys steer, accelerate, and brake, Space is the handbrake, and Esc
+ends it.
 
 Two questions to address:
 1. How to make the most out of the graphical capabilities of the NICE platform (resolution and frame rate).

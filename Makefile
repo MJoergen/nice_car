@@ -21,12 +21,14 @@ PLAY_RATE = 40000000
 # The bytes of the program's linear memory, in whole pages. Only those up to the
 # end of its data are kept in the RAM, as it has no heap.
 MEMORY    = 393216
+# A check of each access to the memory would take a tenth of a frame. The PC's
+# builds have the checks in its place, by the sanitizers.
 NICEBUILD = $(PYTHON) $(NICE_CPU)/translator/nicebuild.py --byte-windows \
-            --trust-alignment --memory $(MEMORY) --memory-bytes auto -I src -I $(BUILD)
+            --trust-alignment --no-bounds-checks --memory $(MEMORY) --memory-bytes auto -I src -I $(BUILD)
 BOARDLINK = $(if $(ETH),--eth $(ETH),$(if $(PORT),--port $(PORT),$(error ETH=IP or PORT=DEVICE names the board)))
 
 GAME    = $(addprefix src/,track.c physics.c road.c sprites.c hud.c game.c platform.c)
-HEADERS = $(wildcard src/*.h) $(addprefix $(BUILD)/,track_first.h tables_math.h tables_ink.h glyphs.h car_art.h)
+HEADERS = $(wildcard src/*.h) $(addprefix $(BUILD)/,track_first.h tables_math.h tables_ink.h glyphs.h gauges.h car_art.h)
 
 .PHONY: help all test board-test cycles play load emu record clean
 .DELETE_ON_ERROR:
@@ -56,6 +58,8 @@ $(BUILD)/tables_%.h: tools/tables.py | $(BUILD)
 	$(PYTHON) $< $* > $@
 $(BUILD)/glyphs.h: tools/tables.py | $(BUILD)
 	$(PYTHON) $< glyphs > $@
+$(BUILD)/gauges.h: tools/tables.py | $(BUILD)
+	$(PYTHON) $< gauges > $@
 $(BUILD)/car_art.h: tools/art.py art/car.py | $(BUILD)
 	$(PYTHON) $< --header $@ --sheet $(BUILD)/car.png
 $(BUILD)/drive.h: tests/drive.keys tools/drive.py | $(BUILD)
@@ -74,11 +78,13 @@ $(BUILD)/driven.bin: src/main.c tests/drive_keys.h $(BUILD)/drive.h $(GAME) $(HE
 $(BUILD)/replay.bin: tests/replay.c tests/drive_keys.h $(BUILD)/drive.h $(GAME) $(HEADERS)
 	$(NICEBUILD) -o $@ tests/replay.c $(GAME)
 
-PC = $(CC) -O2 -Wall -Wextra -fsanitize=undefined -fno-sanitize-recover -I src -I $(BUILD)
+PC = $(CC) -O2 -Wall -Wextra -fsanitize=address,undefined -fno-sanitize-recover -I src -I $(BUILD)
 $(BUILD)/replay: tests/replay.c tests/drive_keys.h $(BUILD)/drive.h $(GAME) $(HEADERS)
 	$(PC) -o $@ tests/replay.c $(GAME) -lm
 $(BUILD)/physics: tests/physics.c $(GAME) $(HEADERS)
 	$(PC) -o $@ tests/physics.c $(GAME) -lm
+$(BUILD)/sprites: tests/sprites.c tests/drive_keys.h $(BUILD)/drive.h $(GAME) $(HEADERS)
+	$(PC) -o $@ tests/sprites.c $(GAME) -lm
 
 include tests/tests.mk
 

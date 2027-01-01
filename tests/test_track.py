@@ -8,7 +8,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(HERE, "..", "tools"))
 import track  # noqa: E402
 
-OVAL = "straight 200\nright 180 over 300\nstraight 200\nright 180 over 300\n"
+OVAL = "straight 200\nright 180 over 300\ncheckpoint\nstraight 200\ncheckpoint\nright 180 over 300\n"
 # Its way back swings to the left, over the road that it came on, and back
 CROSSING = """straight auto\nright 90 over 140\nstraight 200\nright 90 over 140\nstraight 200
 right 90 over 140\nstraight 500\nleft 90 over 140\nstraight 100\nleft 90 over 140\nstraight 500
@@ -22,6 +22,13 @@ BAD = {
     "has one auto straight": (OVAL.replace("200", "auto", 1), "auto"),
     "has parallel auto straights": (OVAL.replace("200", "auto"), "parallel"),
     "has a line that is no piece": ("straight on\n", "line 1"),
+    "has one checkpoint": (OVAL.replace("checkpoint\n", "", 1), "checkpoints"),
+    "has a checkpoint at its start": ("straight 200\ncheckpoint\n" + OVAL[13:], "none at its start"),
+    "has a tree on the road": (OVAL + "tree left 5\n", "from the middle"),
+    "has a tree out of reach": (OVAL + "tree left 30\n", "from the middle"),
+    "has a forest": (OVAL + "tree both 9 every 4\n", "in view"),
+    "has a thing that is none": (OVAL + "house left 9\n", "line 7"),
+    "has a thing without its place": (OVAL + "tree left\n", "line 7"),
     "is empty": ("# nothing\n", "no pieces"),
 }
 
@@ -45,6 +52,12 @@ def main():
               f"{name} closes, with all of its segments {track.SEG} m long")
         climbs = [abs(s[(i + 1) % n][2] - s[i][2]) for i in range(n)]
         check(max(climbs) < 0.2 * track.SEG, f"{name} has no step in its height")
+    # The first straight gets 2 segments more, for a multiple of 4.
+    _, things, checks = track.circuit(OVAL + "tree left 9 every 50 from 10\npost right 8\n")
+    got = [(s * track.SEG + a, c, k) for s, a, c, k in things]
+    check(got == [(708, 8, "post")] + [(x, -9, "tree") for x in range(718, 1008, 50)],
+          "things stand where the description says")
+    check(checks == [52, 52 + 75], f"the checkpoints are at the starts of their pieces: {checks}")
     for name, (text, says) in BAD.items():
         try:
             track.build(text)
