@@ -6,8 +6,9 @@
 #define FRONT FIX(1.2)       // metres from its middle to the front axle
 #define REAR FIX(1.3)        // and to the rear one
 #define BASE FIX(2.5)        // the wheelbase
-#define GRIP_ROAD FIX(13.0)  // the most sideways force, 1.3 g
+#define GRIP_ROAD FIX(13.5)  // the most sideways force, 1.35 g, of a car that is slow
 #define GRIP_GRASS FIX(6.0)
+#define WING 2               // the grip grows by 0.00003 of the square of the speed: 9 % at 200 km/h
 #define DRAG 34              // 0.00052 of the square of the speed, in 16.16
 #define ROLL FIX(0.15)
 #define ENGINE_BRAKE FIX(0.8)
@@ -94,6 +95,7 @@ void car_step(Car *car, const Track *track, unsigned keys)
     const Segment *s = &track->segments[car->place.seg];
     car->grass = fix_abs(car->place.across) > s->half + FIX(0.6);
     Fix grip = car->grass ? GRIP_GRASS : GRIP_ROAD;
+    grip += fix_mul(grip, fix_mul(fix_mul(car->speed, car->speed), WING));
     int gas = !!(keys & KEY_GAS), brake = !!(keys & KEY_BRAKE);
     steering(car, keys);
 

@@ -314,10 +314,10 @@ It records, on 2026-12-31:
 
 | What | Value |
 |---|---|
-| The slowest of 223 frames along the drive, by `make cycles` | 64.0 % of a frame: 0.892 million cycles for the drawing, with the loading of the car's images, 0.171 million for the sprites and the copy, and 3100 for the physics |
+| The slowest of 223 frames along the drive, by `make cycles` | 64.2 % of a frame: 0.896 million cycles for the drawing, with the loading of the car's images, 0.171 million for the sprites and the copy, and 3100 for the physics |
 | The program and its memory, under the monitor | 96186 words, of which the picture takes 40960 and the mountains 8192. A program has 120K |
 | The car | 32 frames, each half degree from 0 to 10 and then some each degree to 22, at the picture's size: 836 images, packed into 20643 words. Two frames, of up to 32 images and 32 sprites, are loaded |
-| The handling | 0 to 100 km/h in 3.5 s, a top speed of 257 km/h, 39 m to stop from 108 km/h, 1.25 g in a turn |
+| The handling | 0 to 100 km/h in 3.5 s, a top speed of 257 km/h, 39 m to stop from 108 km/h, 1.3 g in a turn at 90 km/h and 1.4 g at 200 |
 | The circuit | 2528 m, with 16 m of height and two crests. The driver of the recording takes 1:08.6 |
 
 - **The car's images are loaded as it turns**, into the half of 64 images that the display does not
@@ -327,6 +327,9 @@ It records, on 2026-12-31:
 - **A key asks for a slip angle** of the front tires, just under the peak of their grip, and the
   wheels follow a slide by themselves. A first version, where a key set the angle of the wheels,
   spun at 130 km/h and did not recover.
+- **The grip grows with the speed**, as if the wing pressed the car down: 9 % at 200 km/h. Without it
+  the first person who drove found tight corners at high speed slightly too hard. The wheels
+  were at the peak of the tires' grip already, so more steering would not have helped.
 - **The drive is recorded by a driver in the program** (`make record`): two laps, then onto the
   grass, a stop, and back. A person's drive can take its place.
 

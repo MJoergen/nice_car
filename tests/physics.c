@@ -103,8 +103,18 @@ int main(void)
         radius[way] = (low + high) / 2;
         check(high - low < 0.02 * low && (car.spin > 0) == way, way ? "a right turn holds its radius, m" : "a left turn holds its radius, m", radius[way]);
         double g = 25 * 25 / radius[way];
-        check(g > 0.85 * 13 && g < 1.08 * 13, "its force is within the grip, m/s^2", g);
+        check(g > 0.85 * 13.8 && g < 1.08 * 13.8, "its force is within the grip, m/s^2", g);
     }
+
+    // At 200 km/h the wing helps, so the turn is tighter than the 250 m of a car without it
+    car_start(&car, &flat, 512, 0);
+    for (int n = 0; n < 240; n++) {
+        car.speed = FIX(55.56), car.gear = 5;
+        drive(&car, KEY_RIGHT, 1);
+    }
+    double fast = 55.56 / real(car.spin);
+    check(fast > 205 && fast < 235, "a turn at 200 km/h, its radius in m", fast);
+    check(atan2(fabs(real(car.side)), 55.56) < 0.14, "and it does not slide, m/s", real(car.side));
 
     // Let go, at speed: the car goes straight again by itself
     drive(&car, 0, 60);
