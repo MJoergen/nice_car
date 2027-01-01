@@ -49,6 +49,8 @@ Ideas that are filed for the platform. No stage waits for one of them:
 | Issue | What | When it matters |
 |---|---|---|
 | [NiceMonMEGA65#276](https://github.com/MJoergen/NiceMonMEGA65/issues/276) | 256 sprites, with the same 128 images | If V0.2 shows that 128 run short |
+| [nice_cpu#266](https://github.com/MJoergen/nice_cpu/issues/266) | A palette for each row of the picture, as in the mock-up [bench/row_palettes.png](bench/row_palettes.png) | For the look of the sky, the haze, and a sunset, in any stage |
+| [nice_cpu#267](https://github.com/MJoergen/nice_cpu/issues/267) | Sprites of any size from 1 to 127 pixels | From V0.2 on, for objects that grow smoothly as they come near |
 | [NiceMonMEGA65#277](https://github.com/MJoergen/NiceMonMEGA65/issues/277) | The two joystick ports | Nicer from V0.1 on, and for two players |
 | [NiceMonMEGA65#256](https://github.com/MJoergen/NiceMonMEGA65/issues/256) | The texture port | After V1.0, if at all |
 
