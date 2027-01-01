@@ -84,7 +84,7 @@ static void road_row(uint32_t *row, const Limits *l, int x, int w, const uint32_
     run(row, l, right, right + edge, INK(INK_EDGE0 + band));
     run(row, l, right + edge, right + verge, INK(INK_VERGE0 + band));
     run(row, l, right + verge, l->right, INK(INK_GRASS0 + band));
-    if (band && !line && w > 24) {
+    if (band && !line && w > 14) { // the lanes, up to 120 m away
         int m = w / 3, t = (w >> 6) + 1;
         run(row, l, x - m - t, x - m + t, INK(INK_LINE));
         run(row, l, x + m - t, x + m + t, INK(INK_LINE));

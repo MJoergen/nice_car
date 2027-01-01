@@ -6,7 +6,7 @@ its reasons, which this plan does not repeat.
 
 This is a draft of 2026-12-31. [V0.1](#v01-the-drive) is done, on 2027-01-01: its tests pass on the
 PC, in niceemu, and on an R6, where a person has driven it. Of [V0.2](#v02-the-roadside), parts 1 to 5 are
-built, and pass on the PC and in niceemu. They wait for the R6 and a person's eyes.
+built, and pass on the PC, in niceemu, and on the R6. They wait for a person's eyes and hands.
 
 ## Decisions
 
@@ -231,7 +231,7 @@ darken the picture by dithering:
 | The lap, the time, and the best time | Top, in the middle | V0.2 |
 | The speed, the gear, and the revolutions | Bottom right | V0.2 |
 | A small map of the whole circuit, with a dot at the place of the car | Top right | V0.2 |
-| A compass, a round dial with a needle, that shows the direction in which the car drives. It is not in the mock-up | Left of the map. North is up in both, so the two agree; to be settled by eye | V0.2 |
+| A compass, whose needle stays and points up, to where the car drives, while the dial with its letters turns under it. It is not in the mock-up | Left of the map, which has north up and does not turn | V0.2 |
 | The place in the race, and the dots of the other cars on the map | Top left, and on the map | V0.4 |
 
 - **It is drawn into the picture**, after the renderer, in each frame, as the renderer draws all of
@@ -399,21 +399,24 @@ It records here: the sprites and the images of the busiest frame, the most colum
 a row, its cycles, and the words of the RAM that are used. From these it is decided whether
 [#276](https://github.com/MJoergen/NiceMonMEGA65/issues/276) is asked for.
 
-Parts 1 to 5 are built, on 2027-01-01, and pass on the PC and in niceemu. Part 6 waits for the
+Parts 1 to 5 are built, on 2027-01-01, and pass on the PC and in niceemu. On an R6 with V4.1, by
+`make board-test`, the drive was in the state of the PC at each of 600 seconds, and none of the
+36000 frames was missed. That was before the dial of the compass turned and the lanes reached 120 m,
+which change the picture alone. Part 6 waits for the
 sprites of any size, which niceemu does not have yet. Still open of parts 1 to 5:
 
-- **The R6:** `make board-test`, and `make record` if the handling changes.
 - **A person's eyes:** that the mask holds at a crest that moves, and that the HUD reads well, also
   over the white of the start line.
-- **A person's hands:** the weight transfer and the handbrake.
+- **A person's hands:** the weight transfer and the handbrake. A change of them needs `make record`
+  and `make board-test` again.
 
 What parts 1 to 5 measure, with posts in place of the objects' pictures:
 
 | What | Value |
 |---|---|
-| The slowest of 234 frames along the drive, by `make cycles` | 62.6 % of a frame: 0.863 million cycles for the drawing, 0.177 million for the sprites and the copy, and 3800 for the physics |
+| The slowest of 234 frames along the drive, by `make cycles` | 64.2 % of a frame: 0.89 million cycles for the drawing, 0.177 million for the sprites and the copy, and 3800 for the physics |
 | The most sprites of a frame | 69 of 128, with those of the masks. An object is one sprite here |
-| The program and its memory, under the monitor | 100809 words of 120K, so some 22000 are left for the images of part 6 and the stack |
+| The program and its memory, under the monitor | 102351 words of 120K, so some 20000 are left for the images of part 6 and the stack |
 | The images of the hardware | 64 for the car, 1 for the masks, and 31 for the posts, which part 6 takes back: 63 are free for the objects |
 | The circuit | 199 things beside it, and 3 checkpoints |
 
@@ -428,6 +431,9 @@ What parts 1 to 5 measure, with posts in place of the objects' pictures:
   is over it.
 - **What is beside the road belongs to the track**, and not to the list of cars of the renderer's
   call, as it bends with the road in the picture. The world's coordinates serve the collisions.
+- **The dial of the compass moves by parts of a pixel.** In a bend its letters go some sixth of a
+  pixel in a frame, and on whole pixels they were seen to jerk. Now their places are in 1/16 of a
+  pixel, and their edges have shades between the dark of the dial and their color.
 - **A hit** pushes the car out, turns most of its speed into a small bounce, and turns the car about
   the side that was hit. Each thing is a circle with a radius of its kind.
 

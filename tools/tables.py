@@ -163,13 +163,22 @@ def write_gauges():
     table("uint16_t", f"dial_starts[{parts + 1}]", starts, str, 13)
     table("uint16_t", f"dial_at[{len(words)}]", [w[0] for w in words], str, 16)
     table("uint32_t", f"dial_mask[{len(words)}]", [w[1] for w in words], "0x{:08X}".format, 8)
-    half = 24
+    half = 32
     ring = stencil((x, y) for y in range(2 * half) for x in range(2 * half)
-                   if 21.5 <= math.hypot(x - half + 0.5, y - half + 0.5) < 23.8)
+                   if 29.5 <= math.hypot(x - half + 0.5, y - half + 0.5) < 31.8)
     print(f"\n// The ring of the compass in the same way, and the pixels from its corner to its middle")
     print(f"#define RING_MIDDLE {half}\n#define RING_WORDS {len(ring)}")
     table("uint16_t", "ring_at[RING_WORDS]", [w[0] for w in ring], str, 16)
     table("uint32_t", "ring_mask[RING_WORDS]", [w[1] for w in ring], "0x{:08X}".format, 8)
+    disc = stencil((x, y) for y in range(2 * half) for x in range(2 * half)
+                   if math.hypot(x - half + 0.5, y - half + 0.5) < 29.5)
+    print(f"// What is inside the ring\n#define DISC_WORDS {len(disc)}")
+    table("uint16_t", "disc_at[DISC_WORDS]", [w[0] for w in disc], str, 16)
+    table("uint32_t", "disc_mask[DISC_WORDS]", [w[1] for w in disc], "0x{:08X}".format, 8)
+    west = "10001 10001 10001 10101 10101 11011 10001"
+    print("\n// The letters of its dial, N, E, S, and W: 7 rows of 5 bits for each, the leftmost in bit 4")
+    table("uint8_t", "compass_letters[28]",
+          [int(r, 2) for g in (GLYPHS["N"], GLYPHS["E"], GLYPHS["S"], west) for r in g.split()], str, 7)
 
 
 {"gauges": write_gauges, "math": write_math, "ink": write_ink, "glyphs": write_glyphs}[sys.argv[1]]()
