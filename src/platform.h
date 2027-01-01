@@ -12,10 +12,16 @@
 #define SPRITE_HIGH 0x800u
 #define SPRITE_BEHIND 0x1000u    // the picture hides it where it is not of color 0
 #define SPRITE_SHOWN 0x80000000u
+// A width and a height, 1 to 127 pixels each, in place of the 32 or 64. The widths of
+// the sprites on a row that have one may sum to 2048.
+#define SPRITE_WIDTH 0x4000u
+#define SPRITE_HEIGHT 0x200000u
+#define SPRITE_MOST 127
+#define SPRITE_COLUMNS 2048
 
 // Shows the high-resolution mode with the sprites, all hidden, in the 16
 // colors of palette. Returns 0, and shows nothing, if the system lacks the
-// mode, the sprites, or the keys held down.
+// mode, the sprites, their sizes, or the keys held down.
 int platform_start(const uint32_t *palette);
 // Shows the text again, and forgets the keys that were typed
 void platform_stop(void);

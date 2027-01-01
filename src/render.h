@@ -28,8 +28,8 @@ typedef struct {
     int image; // that of its turn, as car_image gives it
 } Object;
 
-// An object to show: its kind, which is a THING_ or SHOWN_CAR, the image of a car,
-// the place in the picture of its point on the ground, its distance, and the pixels
+// An object to show: its kind, which is a THING_ or SHOWN_CAR, the image of a car, or
+// 1 for a thing at the right of the road and else 0, the place in the picture of its point on the ground, its distance, and the pixels
 // of a metre there
 enum { SHOWN_CAR = THING_KINDS };
 typedef struct {

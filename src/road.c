@@ -172,7 +172,7 @@ void render(const Part *part, const Camera *camera, const Track *track, const Ob
                 continue;
             Fix k = fix_div(FIX(FOCAL), zt), xt = x + fix_mul(lean, on) + way * t->across;
             Fix ht = h + (Fix)((int64_t)(h2 - h) * on / left);
-            show(view, part, t->kind, 0, middle + (pixels((int64_t)xt * k >> 16) >> 16),
+            show(view, part, t->kind, way * t->across > 0, middle + (pixels((int64_t)xt * k >> 16) >> 16),
                  horizon - (pixels((int64_t)ht * k >> 16) >> 16), zt, k);
         }
         if (z2 > NEAR) {

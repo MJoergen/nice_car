@@ -6,7 +6,8 @@ its reasons, which this plan does not repeat.
 
 This is a draft of 2026-12-31. [V0.1](#v01-the-drive) is done, on 2027-01-01: its tests pass on the
 PC, in niceemu, and on an R6, where a person has driven it. Of [V0.2](#v02-the-roadside), parts 1 to 5 are
-done too, on the same day, and part 6 waits for the sprites of any size.
+done too, on the same day. Part 6 is built and passes on the PC and in niceemu, and waits for a
+bitstream with the sprites of any size.
 
 ## Decisions
 
@@ -28,7 +29,7 @@ Taken by 2026-12-31, but where a row has its date.
 | Split screen | It stays a feature. The renderer's call names its part of the picture from the first version. | Cheap now, and a change of every drawing routine later. |
 | HUD | The place, the lap and the times, the speed, a compass, and a small map of the whole circuit, as in the [mock-up](README.md#mock-ups) of the day race. It is drawn into the picture, and not made of sprites. | The images of the sprites are the scarce resource, and the pixels of a HUD cost little ([The HUD](#the-hud)). |
 | Tracks | Made up, and built by a tool on the PC from a description. A circuit closes. Plain circuits first, and [bridges, crossings, and forks](README.md#bridges-crossings-and-forks) later, which the code allows for from the first version. | Rule 1 of the five: a track that closes can be drawn in true 3D too. A step along the track through one function costs nothing now, and a change of every loop later. |
-| The sizes of the objects | By the sprites of any size ([nice_cpu#267](https://github.com/MJoergen/nice_cpu/issues/267)), from two images of each object. Of 2027-01-01. | An object grows smoothly as it comes near, and its two images are loaded once, in place of one for each size. So the objects are the last part of [V0.2](#v02-the-roadside), and get a few sizes each only if the board does not get those sprites. |
+| The sizes of the objects | By the sprites of any size ([nice_cpu#267](https://github.com/MJoergen/nice_cpu/issues/267)), from three pictures of each object. Of 2027-01-01. | An object grows smoothly as it comes near, and its pictures are loaded once, in place of one for each size. So the objects are the last part of [V0.2](#v02-the-roadside). |
 | Tuning | The handling is tuned in the window of niceemu, by `make play`, and confirmed on the R6. | From nice_cpu V4.2 the window shows the game in real time ([nice_cpu#263](https://github.com/MJoergen/nice_cpu/issues/263)), and the R6 is shared with other work. |
 
 The rows Language and Program, and how the HUD is drawn, are suggestions of this draft. They stand
@@ -44,15 +45,15 @@ The game is for the MEGA65 alone, as the Nexys4DDR has no pictures and no sprite
 
 `make play` needs a nice_cpu of V4.2, on its branch `dev-V4.2` until it is released, whose window is
 fast enough ([nice_cpu#263](https://github.com/MJoergen/nice_cpu/issues/263)). `make emu` builds that
-window into `build/`. All else works with V4.1.
+window into `build/`. The tests need its niceemu too, for the sprites of any size.
 
 What the game asks of the platform beyond V4.1. Two of these are accepted for nice_cpu's V4.2, by
-its review of 2027-01-01, and nothing of them is built yet. Only the last part of
-[V0.2](#v02-the-roadside) waits, for the sprites of any size:
+its review of 2027-01-01, and built in niceemu. The last part of [V0.2](#v02-the-roadside) needs the
+sprites of any size:
 
 | Issue | What | State | When it matters |
 |---|---|---|---|
-| [nice_cpu#267](https://github.com/MJoergen/nice_cpu/issues/267) | Sprites of any size from 1 to 127 pixels | Accepted for V4.2. A trial build of the board sets how many columns of them a row may have | The objects of V0.2, which then grow smoothly as they come near |
+| [nice_cpu#267](https://github.com/MJoergen/nice_cpu/issues/267) | Sprites of any size from 1 to 127 pixels | Done in nice_cpu, on `dev-V4.2`. The board waits for its bitstream ([#281](https://github.com/MJoergen/NiceMonMEGA65/issues/281)) | The objects of V0.2, which then grow smoothly as they come near |
 | [nice_cpu#266](https://github.com/MJoergen/nice_cpu/issues/266) | A palette for each row of the picture, as in the mock-up [bench/row_palettes.png](bench/row_palettes.png) | Accepted for V4.2 | For the look of the sky, the haze, and a sunset, in any stage. No stage waits for it |
 | [NiceMonMEGA65#276](https://github.com/MJoergen/NiceMonMEGA65/issues/276) | 256 sprites, with the same 128 images | An idea, which waits for what the sprites of any size give | If V0.2 shows that 128 run short |
 | [NiceMonMEGA65#277](https://github.com/MJoergen/NiceMonMEGA65/issues/277) | The two joystick ports | An idea | Nicer from V0.1 on, and for two players |
@@ -60,7 +61,7 @@ its review of 2027-01-01, and nothing of them is built yet. Only the last part o
 
 The PC needs:
 
-- `NICE_CPU`, `../nice_cpu` by default: a checkout of nice_cpu of V4.1 or later, with its emulator
+- `NICE_CPU`, `../nice_cpu` by default: a checkout of nice_cpu of V4.2 or later, with its emulator
   built. From it come `niceemu`, `translator/nicebuild.py`, and `bench/pipecycles.py`.
 - `NICEMON`, `../NiceMonMEGA65` by default: a checkout of V4.1 or later. From it come
   `monitor/mon.h` and `monitor/mon.nasm` for a program under the monitor, the ROM of the tests, and
@@ -206,20 +207,17 @@ sprites:
   beyond it.
 - **The images.** The hardware has 128 images, of which the player's car takes 64. With the
   sprites of any size ([nice_cpu#267](https://github.com/MJoergen/nice_cpu/issues/267)), an object
-  has an image at full size and one at half size, each cut into images of 32×32 pixels by
+  has three pictures of different sizes, each cut into images of 32×32 pixels by
   `tools/art.py`, and loaded once. The manager shows their tiles at the widths and the heights of
   the object's scale. A tile's width is the difference of its two edges, each rounded, so the
   tiles have no gaps.
-- **Without those sprites**, an object has a few sizes, and the manager loads those of the objects
-  that come near, into images that no shown sprite uses.
 - **The masks.** A crest in view gets a row of 10 magnified sprites of one solid image, behind the
   foreground ([README](README.md#the-mask-at-a-crest)). They keep the magnifying in x and have no
-  width, so by the text of nice_cpu#267 they are outside its limit of a row. 64 rows are enough, as
-  a sprite that is wholly below the crest is left out. An object of part 6 has tiles of up to 127
-  rows, and then the masks need the height of 127, which is outside the limit too.
+  width, so they are outside the limit of a row, and so is their height of 127 rows. That is
+  enough, as a sprite that is wholly below the crest is left out.
 - **Too many.** If a frame asks for more than 128 sprites, the farthest objects are left out, and
-  the count is kept, so a test can fail on it. niceemu is to report the most columns of sprites on
-  a row, which nice_cpu#267 limits, so a test can fail on them too.
+  the count is kept, so a test can fail on it. niceemu reports the most columns of sprites on
+  a row with `--sprites`, and the tests fail if they pass the limit of 2048.
 
 ### The HUD
 
@@ -366,8 +364,7 @@ state of the PC at each of the 600 seconds, and none of the 36000 frames was mis
 
 What stands beside the road, and what shows the race. Its parts are built in this order, of
 2027-01-01, so that only the last one waits for the sprites of any size
-([nice_cpu#267](https://github.com/MJoergen/nice_cpu/issues/267)), which are accepted for
-nice_cpu's V4.2 and not built:
+([nice_cpu#267](https://github.com/MJoergen/nice_cpu/issues/267)):
 
 1. **The [HUD](#the-hud):** the lap and the times, the speed, the gear, and the revolutions, and the
    small map of the circuit with the car's dot, and the compass, each under its mask.
@@ -382,37 +379,28 @@ nice_cpu's V4.2 and not built:
    signs, and chevrons in the curves, drawn by scripts. This part starts once niceemu has the
    sprites of any size.
 
-Of the last part:
-
-- **Two images of each object**, at full size and at half size, with no dither: a pattern does
-  not hold when it is scaled, as the car's shadow showed in the trial of nice_cpu#267.
-- **How coarse.** An image may be shown at up to four times its size. At up to twice, its pixels
-  are those of today's magnifying. The choice is made by eye on the R6, and sets how many sprites
-  and images a scene takes.
-- **The look in motion** is not tried: the objects beside the road, an image at half size next to
-  the one at full size, and thin lines, which may flicker. niceemu shows it first.
-- **If the board does not get those sprites**, as its trial build is not done, the objects get a
-  few sizes each, drawn both magnified and not, with the loading of images as they come near.
-  None of that is built before.
-
-It records here: the sprites and the images of the busiest frame, the most columns of sprites on
-a row, its cycles, and the words of the RAM that are used. From these it is decided whether
-[#276](https://github.com/MJoergen/NiceMonMEGA65/issues/276) is asked for.
-
 Parts 1 to 5 are done, on 2027-01-01, and pass on the PC and in niceemu. On an R6 with V4.1, by
 `make board-test`, the drive was in the state of the PC at each of 600 seconds, and none of the
-36000 frames was missed. Part 6 waits for the sprites of any size, which niceemu does not have yet.
-The handling, with the weight transfer and the handbrake, feels good to the person who drove it.
+36000 frames was missed. The handling, with the weight transfer and the handbrake, feels good to the person who drove it.
 To their eyes the mask holds at a crest that moves, and the HUD reads well.
 
-What parts 1 to 5 measure, with posts in place of the objects' pictures:
+Part 6 is built, on 2027-01-01, in niceemu alone. Still open of it:
+
+- **The R6**, whose bitstream with the sizes is
+  [NiceMonMEGA65#281](https://github.com/MJoergen/NiceMonMEGA65/issues/281). Until then the game does
+  not start there: it prints what it lacks. The commits before part 6 run on V4.1, with the posts.
+- **A person's eyes:** how coarse a near tree looks, the change from one picture of an object to
+  the next, and whether the far ones flicker.
+
+What V0.2 measures:
 
 | What | Value |
 |---|---|
-| The slowest of 234 frames along the drive, by `make cycles` | 64.2 % of a frame: 0.89 million cycles for the drawing, 0.177 million for the sprites and the copy, and 3800 for the physics |
-| The most sprites of a frame | 69 of 128, with those of the masks. An object is one sprite here |
-| The program and its memory, under the monitor | 102351 words of 120K, so some 20000 are left for the images of part 6 and the stack |
-| The images of the hardware | 64 for the car, 1 for the masks, and 31 for the posts, which part 6 takes back: 63 are free for the objects |
+| The slowest of 234 frames along the drive, by `make cycles` | 64.8 % of a frame: 0.898 million cycles for the drawing, 0.178 million for the sprites and the copy, and 3800 for the physics |
+| The most sprites of a frame | 92 of 128, with those of the masks. A near tree is 8, and every far object one. So [#276](https://github.com/MJoergen/NiceMonMEGA65/issues/276) is not asked for |
+| The most columns of sprites on a row | 893 of 2048 |
+| The program and its memory, under the monitor | 106301 words of 120K, so some 16500 are left, with the stack |
+| The images of the hardware | 94 of 128: 64 for the car, 1 for the masks, and 29 for the objects, which stay loaded |
 | The circuit | 199 things beside it, and 3 checkpoints |
 
 - **The builds for NICE have no bounds checks** (`--no-bounds-checks`). With them the slowest frame
@@ -420,8 +408,14 @@ What parts 1 to 5 measure, with posts in place of the objects' pictures:
   have the address sanitizer in their place.
 - **The brakes in a turn.** The weight moves as if the middle of the car were 0.2 m high. With 0.3 m,
   the brakes held in a turn at 126 km/h spun the car around in 1.5 s.
-- **A mask of one row of sprites is enough at each crest**, also without a height of 127 rows: a
-  sprite that is wholly below the crest is left out, and any other reaches at most 63 rows below it.
+- **Three pictures of each object**, and not two: a large one, one of a single sprite, and a small
+  one for what is far, which would lose its shape if the second were shrunk to it. Each is drawn for
+  its size by `art/roadside.py`, with no dither. The smallest is taken that is shown at up to 1.5
+  times its own size, and the large one is at up to some 2.5 times for a tree beside the car.
+- **The objects fade into the haze** as the grass does, by 4 palettes that all kinds share.
+- **A chevron points into the bend**, as the one at the right side is mirrored.
+- **A mask of one row of sprites is enough at each crest**, with a height of 127 rows: a sprite that
+  is wholly below the crest is left out, and any other reaches at most 126 rows below it.
   Only the columns with an object get a mask, and a panel of the HUD gets one only where a sprite
   is over it.
 - **What is beside the road belongs to the track**, and not to the list of cars of the renderer's
@@ -514,9 +508,8 @@ a new recording, which is then the expected one.
   6 m wide, every 16 m on both sides, would have some 1400, and every 8 m some 2400: the sum of
   320 × 6 / z over their distances z, an estimate. So the limit bounds how densely a track is
   planted.
-- **The sprites of any size are not built** (V0.2). Whether the board draws them at 108 MHz needs
-  its trial build, which also sets the limit of a row. So the last part of V0.2 may wait, or fall
-  back to a few sizes of each object.
+- **The sprites of any size on the board** (V0.2). Whether it draws them at 108 MHz, and 2048
+  columns on a row, needs its trial build. The game takes 893, so a limit of 1024 would hold too.
 - **Sprites are not cut at an edge.** They show over all of the picture, so what must stay in
   front of them needs a mask: the panels of the HUD, up to 18 sprites (V0.2), and the line between
   the two halves of a split screen, 10 more (V0.10). The first is tested on the PC, and both are the

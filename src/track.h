@@ -15,9 +15,8 @@ typedef struct {
     Fix half;      // half the width of the road
 } Segment;
 
-// What stands beside the road. Until V0.2's last part each kind is a post of
-// its own colors.
-enum { THING_TREE, THING_POST, THING_SIGN, THING_CHEVRON, THING_KINDS };
+// What stands beside the road, as art/roadside.py draws it
+enum { THING_TREE, THING_PINE, THING_POST, THING_SIGN, THING_CHEVRON, THING_KINDS };
 typedef struct {
     Fix along, across; // in metres from the start of its segment, and from the middle
     int32_t kind;

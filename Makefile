@@ -1,8 +1,8 @@
 # nice_car: a car racing game for the MEGA65 (PLAN.md). make help lists the
 # targets.
 
-# Checkouts of nice_cpu, with its emulator built, and of NiceMonMEGA65, both
-# of V4.1 or later
+# Checkouts of nice_cpu of V4.2 or later, for the sprites of any size, with its
+# emulator built, and of NiceMonMEGA65, of V4.1 or later
 NICE_CPU ?= ../nice_cpu
 NICEMON  ?= ../NiceMonMEGA65
 PYTHON   ?= python3
@@ -28,7 +28,7 @@ NICEBUILD = $(PYTHON) $(NICE_CPU)/translator/nicebuild.py --byte-windows \
 BOARDLINK = $(if $(ETH),--eth $(ETH),$(if $(PORT),--port $(PORT),$(error ETH=IP or PORT=DEVICE names the board)))
 
 GAME    = $(addprefix src/,track.c physics.c road.c sprites.c hud.c game.c platform.c)
-HEADERS = $(wildcard src/*.h) $(addprefix $(BUILD)/,track_first.h tables_math.h tables_ink.h glyphs.h gauges.h car_art.h)
+HEADERS = $(wildcard src/*.h) $(addprefix $(BUILD)/,track_first.h tables_math.h tables_ink.h glyphs.h gauges.h car_art.h roadside_art.h)
 
 .PHONY: help all test board-test cycles play load emu record clean
 .DELETE_ON_ERROR:
@@ -62,6 +62,8 @@ $(BUILD)/gauges.h: tools/tables.py | $(BUILD)
 	$(PYTHON) $< gauges > $@
 $(BUILD)/car_art.h: tools/art.py art/car.py | $(BUILD)
 	$(PYTHON) $< --header $@ --sheet $(BUILD)/car.png
+$(BUILD)/roadside_art.h: tools/art.py art/roadside.py | $(BUILD)
+	$(PYTHON) $< --roadside $@
 $(BUILD)/drive.h: tests/drive.keys tools/drive.py | $(BUILD)
 	$(PYTHON) tools/drive.py header $< > $@
 

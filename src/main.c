@@ -33,7 +33,7 @@ static uint32_t hashes[SECONDS];
 int main(void)
 {
     if (!platform_start(picture_palette)) {
-        puts("nice_car needs a MEGA65 with NiceMon V4.1 or later.");
+        puts("nice_car needs a MEGA65 whose sprites have a width and a height, which NiceMon V4.1 lacks.");
         return 1;
     }
     render_setup();

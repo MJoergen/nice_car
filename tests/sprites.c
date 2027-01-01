@@ -39,9 +39,12 @@ static int panel_at(int x, int y)
 // color, and the first that is not a mask
 static int16_t first[PICTURE_H][PICTURE_W], object[PICTURE_H][PICTURE_W];
 static uint8_t color[PICTURE_H][PICTURE_W];
+static int columns[PICTURE_H], most_columns; // of the sprites with a width
 
 static void compose(void)
 {
+    for (int y = 0; y < PICTURE_H; y++)
+        columns[y] = 0;
     for (int y = 0; y < PICTURE_H; y++)
         for (int x = 0; x < PICTURE_W; x++)
             first[y][x] = object[y][x] = -1;
@@ -50,12 +53,13 @@ static void compose(void)
         if (!(c & SPRITE_SHOWN))
             continue;
         int x0 = (int16_t)platform_words[n][0], y0 = (int16_t)(platform_words[n][0] >> 16);
-        int mx = !!(c & SPRITE_WIDE), my = !!(c & SPRITE_HIGH);
-        for (int y = y0 < 0 ? 0 : y0; y < y0 + (32 << my) && y < PICTURE_H; y++)
-            for (int x = x0 < 0 ? 0 : x0; x < x0 + (32 << mx) && x < PICTURE_W; x++) {
-                int u = (x - x0) >> mx, v = (y - y0) >> my;
-                if (c & SPRITE_MIRROR)
-                    u = 31 - u;
+        int w = c / SPRITE_WIDTH & 127, h = c / SPRITE_HEIGHT & 127;
+        for (int y = y0 < 0 ? 0 : y0; w && y < y0 + (h ? h : 32) && y < PICTURE_H; y++)
+            columns[y] += w;
+        w = w ? w : c & SPRITE_WIDE ? 64 : 32, h = h ? h : c & SPRITE_HIGH ? 64 : 32;
+        for (int y = y0 < 0 ? 0 : y0; y < y0 + h && y < PICTURE_H; y++)
+            for (int x = x0 < 0 ? 0 : x0; x < x0 + w && x < PICTURE_W; x++) {
+                int k = x - x0, u = (c & SPRITE_MIRROR ? w - 1 - k : k) * 32 / w, v = (y - y0) * 32 / h;
                 int i = platform_images[c & 127][v * 4 + (u >> 3)] >> (28 - 4 * (u & 7)) & 15;
                 if (!i)
                     continue;
@@ -84,6 +88,8 @@ static void look(Found *f)
 {
     compose();
     f->frames++;
+    for (int y = 0; y < PICTURE_H; y++)
+        most_columns = columns[y] > most_columns ? columns[y] : most_columns;
     for (int y = 0; y < PICTURE_H; y++)
         for (int x = 0; x < PICTURE_W; x++) {
             int n = first[y][x];
@@ -157,22 +163,23 @@ int main(int argc, char **argv)
     check(f.mask > 1000, "pixels that a mask covers", f.mask);
     check(f.over == 0, "frames with too many sprites", f.over);
     check(sprites.most <= SPRITES, "the most sprites of a frame", sprites.most);
+    check(most_columns > 0 && most_columns <= SPRITE_COLUMNS, "the most columns of sprites on a row", most_columns);
 
-    // The panels: posts all over the picture, and none shows on one
+    // The panels: objects all over the picture, and none shows on one
     Found p = { 0 };
     for (int k = 0; k < 20; k++) {
         game_draw(&game, picture);
         game_view.count = 0, game_view.crest_count = 0;
-        for (int i = 0; i < 60; i++)
+        for (int i = 0; i < 24; i++)
             game_view.shown[game_view.count++] =
-                (Shown){ i % THING_KINDS, 0, (i * 131 + k * 37) % 700 - 30, (i * 71 + k * 53) % 560, FIX(10) + i, FIX(14 + k) };
+                (Shown){ i % THING_KINDS, i & 1, (i * 131 + k * 37) % 700 - 30, (i * 71 + k * 53) % 560, FIX(10) + i, FIX(14 + k) };
         sprites_prepare(&game_view, hud_panels, HUD_PANELS, 0);
         sprites_show();
         look(&p);
         p.over += sprites.asked > SPRITES;
     }
     check(p.covered == 0 && p.cut == 0 && p.holes == 0 && p.over == 0 && p.mask > 1000,
-          "posts all over: pixels that the panels' masks hide", p.mask);
+          "objects all over: pixels that the panels' masks hide", p.mask);
     // Too many: the farthest are left out, and the count says so
     for (int i = 0; i < SHOWN; i++)
         game_view.shown[i] = (Shown){ THING_POST, 0, i * 5, 300, FIX(10) + i, FIX(20) };

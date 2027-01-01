@@ -6,8 +6,9 @@ C64 and Amiga (see [Inspiration](#inspiration)), as well as draw inspiration fro
 Speed series from EA games.
 
 The first version, [V0.1](PLAN.md#v01-the-drive), is done: one car on one circuit. Of
-[V0.2](PLAN.md#v02-the-roadside) the HUD, the laps with their checkpoints, and posts beside the road
-that the car can hit are built. `make help` lists what there is, and `make emu` and then `make play`
+[V0.2](PLAN.md#v02-the-roadside) the HUD, the laps with their checkpoints, and the trees and signs beside the
+road, which the car can hit, are built. They need sprites of any size, which niceemu of nice_cpu V4.2
+has, and a board does not have yet. `make help` lists what there is, and `make emu` and then `make play`
 drive it in a window: the cursor keys steer, accelerate, and brake, Space is the handbrake, and Esc
 ends it.
 

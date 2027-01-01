@@ -92,7 +92,10 @@ static Fix engine(Car *car, int gas)
 // car a box. The side that is the least way into it is pushed out, the speed into
 // the thing turns around and most of it is lost, and the car turns about the
 // place of the hit.
-static const Fix thing_radius[THING_KINDS] = { FIX(0.5), FIX(0.2), FIX(1.2), FIX(0.8) };
+static const Fix thing_radius[THING_KINDS] = {
+    [THING_TREE] = FIX(0.5), [THING_PINE] = FIX(0.5), [THING_POST] = FIX(0.2), [THING_SIGN] = FIX(1.2),
+    [THING_CHEVRON] = FIX(0.8),
+};
 
 static void collide(Car *car, const Track *track)
 {

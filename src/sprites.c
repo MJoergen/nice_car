@@ -2,26 +2,22 @@
 
 typedef struct { int16_t x, y; uint8_t image, mirror; } Tile;
 #include "car_art.h"
+typedef struct { uint16_t first, count; Fix pixels; } Picture;
+#include "roadside_art.h"
 #include "tables_ink.h"
 
 Sprites sprites;
 static int before;      // the sprites that the display shows now
 
 // The palettes, and the one that each sprite of the hardware has now
-enum { COLORS_MASK, COLORS_CAR, COLORS_BRAKING, COLORS_THING, COLORS_NONE = 0xFF };
-static unsigned palettes[COLORS_THING + THING_KINDS][16];
+enum { COLORS_MASK, COLORS_CAR, COLORS_BRAKING, COLORS_OBJECT, COLORS_NONE = 0xFF };
+static unsigned palettes[COLORS_OBJECT + OBJECT_HAZES][16];
 static uint8_t has[SPRITES];
 
-// The images: twice those of a frame of the car, the mask, and the posts that stand
-// for what is beside the road, one for each height from 2 to 32 rows
-enum { IMAGE_MASK = 2 * CAR_IMAGES, IMAGE_POST, IMAGES_END = IMAGE_POST + 31 };
+// The images: twice those of a frame of the car, the mask, and the objects beside the
+// road, which stay loaded
+enum { IMAGE_MASK = 2 * CAR_IMAGES, IMAGE_OBJECT, IMAGES_END = IMAGE_OBJECT + OBJECT_IMAGES };
 _Static_assert(IMAGES_END <= SPRITE_IMAGES, "more images than the hardware has");
-#define POST_HIGH FIX(1.5) // metres
-// Two colors of the bands of each kind, and the dark side
-static const unsigned post_colors[THING_KINDS][3] = {
-    { 0x1E6E28, 0x2E8C36, 0x123C18 }, { 0xF0F0F0, 0xD02020, 0x707078 },
-    { 0x2850C0, 0xF0F0F0, 0x182C60 }, { 0xFFD640, 0x202028, 0x8A7420 },
-};
 // The car has two places for the images of a frame. The display shows the one
 // that was used last, so a new frame goes to the other.
 static int held[2], place;
@@ -75,36 +71,23 @@ static int car_first(int frame)
     return place * CAR_IMAGES;
 }
 
-// A post of some rows at the bottom of its image, a fifth as wide, in 4 bands
-static void load_post(int rows)
-{
-    unsigned words[128] = { 0 };
-    int wide = rows / 5 + 1, left = 16 - wide / 2;
-    for (int y = 0; y < rows; y++)
-        for (int x = left; x < left + wide; x++) {
-            unsigned c = wide > 2 && x == left + wide - 1 ? 3 : 1 + (y * 4 / rows & 1);
-            words[(32 - rows + y) * 4 + (x >> 3)] |= c << (28 - 4 * (x & 7));
-        }
-    platform_image(IMAGE_POST + rows - 2, words);
-}
-
 void sprites_setup(void)
 {
     unsigned words[128];
     for (int i = 0; i < 128; i++)
         words[i] = 0x11111111u;
     platform_image(IMAGE_MASK, words);
-    for (int rows = 2; rows <= 32; rows++)
-        load_post(rows);
+    for (int i = 0; i < OBJECT_IMAGES; i++)
+        platform_image(IMAGE_OBJECT + i, object_words + i * 128);
     // A mask shows where the picture has color 0, so it has that color.
     palettes[COLORS_MASK][1] = picture_palette[0];
     for (int i = 0; i < 16; i++)
         palettes[COLORS_CAR][i] = palettes[COLORS_BRAKING][i] = car_palette[i];
     for (int i = 0; i < 2; i++)
         palettes[COLORS_BRAKING][14 + i] = car_lamps_on[i];
-    for (int k = 0; k < THING_KINDS; k++)
-        for (int i = 0; i < 3; i++)
-            palettes[COLORS_THING + k][1 + i] = post_colors[k][i];
+    for (int k = 0; k < OBJECT_HAZES; k++)
+        for (int i = 0; i < 16; i++)
+            palettes[COLORS_OBJECT + k][i] = object_palettes[k][i];
     for (int i = 0; i < SPRITES; i++)
         has[i] = COLORS_NONE;
     held[0] = held[1] = -1, place = 0;
@@ -132,15 +115,15 @@ static unsigned at_panel[PANELS];
 static int cell_start(int i) { return i * 64; }
 static int cell_size(int i, int all) { return all - i * 64 < 64 ? 32 : 64; }
 
-static void want(const View *view, int of, int crests, int x, int y, unsigned control, int colors,
-                 const Part *panels, int panel_count)
+static void want(const View *view, int of, int crests, int x, int y, int w, int h,
+                 unsigned control, int colors, const Part *panels, int panel_count)
 {
-    int w = control & SPRITE_WIDE ? 64 : 32, h = control & SPRITE_HIGH ? 64 : 32;
     if (x <= -w || x >= PICTURE_W || y <= -h || y >= PICTURE_H)
         return;
     if (crests) {
         // The last crest before it is the highest in the picture. What is wholly
-        // below it is not shown, so a mask of 64 rows is enough for the rest.
+        // below it is not shown, so a mask of as many rows as a sprite has at most is
+        // enough for the rest.
         int row = view->crests[crests - 1].row;
         if (y >= row)
             return;
@@ -176,8 +159,35 @@ static void add(int x, int y, unsigned control, int colors, int of)
 
 static void add_mask(int x, int y, int w, int h)
 {
-    add(x, y, IMAGE_MASK | SPRITE_BEHIND | (w > 32 ? SPRITE_WIDE : 0) | (h > 32 ? SPRITE_HIGH : 0),
+    // It has no width, which would count for the row's limit.
+    add(x, y, IMAGE_MASK | SPRITE_BEHIND | (w > 32 ? SPRITE_WIDE : 0) | SPRITE_HEIGHT * (unsigned)h,
         COLORS_MASK, SPRITE_MASK);
+}
+
+// The tiles of an object, at its size. It takes the smallest of its pictures that is
+// not shown at more than 1.5 times its own size. The edges of the tiles are
+// rounded, and a tile has the difference of its two, so there are no gaps.
+static void want_object(const View *view, int of, int crests, const Part *panels, int panel_count)
+{
+    const Shown *s = &view->shown[of];
+    const Picture *p = &object_pictures[s->kind][OBJECT_SIZES - 1];
+    while (p > object_pictures[s->kind] && s->scale > p->pixels + p->pixels / 2)
+        p--;
+    Fix size = fix_div(s->scale, p->pixels);
+    int over = s->image && object_mirror[s->kind], haze = (s->distance - FIX(112)) / FIX(96) + 1;
+    haze = s->distance < FIX(112) ? 0 : haze >= OBJECT_HAZES ? OBJECT_HAZES - 1 : haze;
+    for (const Tile *t = object_tiles + p->first, *end = t + p->count; t < end; t++) {
+        int u = over ? -t->x - 32 : t->x;
+        int x = (u * size + 0x8000) >> 16, w = (((u + 32) * size + 0x8000) >> 16) - x;
+        int y = (t->y * size + 0x8000) >> 16, h = (((t->y + 32) * size + 0x8000) >> 16) - y;
+        if (w <= 0 || h <= 0)
+            continue;
+        w = w > SPRITE_MOST ? SPRITE_MOST : w, h = h > SPRITE_MOST ? SPRITE_MOST : h;
+        want(view, of, crests, s->x + x, s->y + y, w, h,
+             (unsigned)(IMAGE_OBJECT + t->image) | (!t->mirror != !over ? SPRITE_MIRROR : 0) |
+                 SPRITE_WIDTH * (unsigned)w | SPRITE_HEIGHT * (unsigned)h,
+             COLORS_OBJECT + haze, panels, panel_count);
+    }
 }
 
 // The masks of the panels come first, then the objects from near to far, and the
@@ -195,18 +205,13 @@ void sprites_prepare(const View *view, const Part *panels, int panel_count, int 
         while (crests < view->crest_count && view->crests[crests].distance < s->distance)
             crests++;
         if (s->kind != SHOWN_CAR) {
-            int rows = fix_mul(POST_HIGH, s->scale) >> 16, big = rows > 32;
-            rows = big ? rows >> 1 : rows;
-            rows = rows < 2 ? 2 : rows > 32 ? 32 : rows;
-            want(view, i, crests, s->x - (16 << big), s->y - (32 << big),
-                 (unsigned)(IMAGE_POST + rows - 2) | (big ? SPRITE_WIDE | SPRITE_HIGH : 0),
-                 COLORS_THING + s->kind, panels, panel_count);
+            want_object(view, i, crests, panels, panel_count);
             continue;
         }
         int frame = s->image & 0xFF, left = s->image & IMAGE_LEFT, first = car_first(frame);
         for (int k = 0; k < car_counts[frame]; k++) {
             const Tile *t = &car_tiles[frame][k];
-            want(view, i, 0, s->x + (left ? -t->x - 32 : t->x), s->y + t->y,
+            want(view, i, 0, s->x + (left ? -t->x - 32 : t->x), s->y + t->y, 32, 32,
                  (unsigned)(first + t->image) | (!t->mirror != !left ? SPRITE_MIRROR : 0),
                  braking ? COLORS_BRAKING : COLORS_CAR, panels, panel_count);
         }
@@ -223,7 +228,7 @@ void sprites_prepare(const View *view, const Part *panels, int panel_count, int 
         for (; crests < w->crests; crests++)
             for (int c = 0; c < 10; c++)
                 if (at_crest[crests] >> c & 1)
-                    add_mask(c * 64, view->crests[crests].row, 64, 64);
+                    add_mask(c * 64, view->crests[crests].row, 64, SPRITE_MOST);
         add(w->x, w->y, w->control, w->colors, w->of);
     }
     // What was left out is known by its count alone.

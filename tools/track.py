@@ -18,7 +18,7 @@ What stands beside a piece has lines of its own after it:
 
     KIND left|right|both METRES [every METRES] [from METRES]
 
-KIND is tree, post, sign, or chevron, and METRES are from the middle of the road.
+KIND is tree, pine, post, sign, or chevron, and METRES are from the middle of the road.
 One stands at the start of the piece, or from some metres on, and then one every
 so many metres up to its end. A line "checkpoint" puts one at the start of the
 last piece. A lap counts if the car passes all of them in their order, and there
@@ -39,7 +39,7 @@ MOST = 1024        # the most segments
 REST = 12.0        # metres that the rounding to segments may leave open
 APART = 60.0       # metres between the middles of two parts of the road
 TIGHT = 40.0       # the least radius, more than the car can be from the road
-KINDS = {"tree": 0.5, "post": 0.2, "sign": 1.2, "chevron": 0.8}   # the radius that a car hits
+KINDS = {"tree": 0.5, "pine": 0.5, "post": 0.2, "sign": 1.2, "chevron": 0.8}   # the radius that a car hits
 VIEW = 100         # the segments in view, as in src/road.c
 IN_VIEW = 90       # the most things in them: the car and the masks take sprites too
 EDGE = 24.0        # the metres from the middle that the car can get to, as in src/physics.c
@@ -303,7 +303,7 @@ def header(name, segments, beside_road, checks):
     return "\n".join(lines + ["};", ""])
 
 
-COLORS = {"tree": (20, 70, 20), "post": (240, 240, 240), "sign": (40, 80, 200), "chevron": (220, 40, 30)}
+COLORS = {"tree": (20, 70, 20), "pine": (20, 90, 80), "post": (240, 240, 240), "sign": (40, 80, 200), "chevron": (220, 40, 30)}
 
 
 def draw(path, segments, beside_road, checks):

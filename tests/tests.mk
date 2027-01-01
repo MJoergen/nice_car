@@ -50,14 +50,16 @@ $(PARTS:%=test-pictures-%): test-pictures-%: $(BUILD)/replay $(BUILD)/replay.bin
 $(STARTS:%=test-game-%): test-game-%: $(BUILD)/report.bin $(BUILD)/state.pc tests/drive.keys
 	@$(PYTHON) tools/drive.py keys tests/drive.keys $* $(PLAYED) > $(BUILD)/game$*.keys
 	@if [ $* = 0 ]; then echo; else echo "d $* 1 1" | $(BUILD)/replay; fi > $(BUILD)/game$*.in
-	@$(EMU) --step-rate $(RATE) --keys $(BUILD)/game$*.keys --input $(BUILD)/game$*.in \
+	@$(EMU) --step-rate $(RATE) --sprites --keys $(BUILD)/game$*.keys --input $(BUILD)/game$*.in \
 	  $(BUILD)/report.bin > $(BUILD)/game$*.all
 	@grep -o '^state.*' $(BUILD)/game$*.all | sed 's/.*: //' > $(BUILD)/game$*.states
 	@test $$(wc -l < $(BUILD)/game$*.states) -eq $$(($(PLAYED) / 60))
 	@grep '^state' $(BUILD)/state.pc | sed 's/.*: //' | tail -n +$$(($* / 60 + 1)) | \
 	  head -n $$(($(PLAYED) / 60)) | cmp - $(BUILD)/game$*.states
 	@grep -q '^$(PLAYED) steps, 0 frames missed' $(BUILD)/game$*.all
-	@echo "PASS the game from step $*: $$(grep steps, $(BUILD)/game$*.all)"
+	@columns=$$(sed -n 's/^Sprites: \([0-9]*\) columns.*/\1/p' $(BUILD)/game$*.all); \
+	  test $${columns:-9999} -le 2048 || { echo "FAIL $$columns columns of sprites on a row"; exit 1; }
+	@echo "PASS the game from step $*: $$(grep -a '^$(PLAYED) steps' $(BUILD)/game$*.all), $$(grep '^Sprites' $(BUILD)/game$*.all)"
 
 # The game for the board, under the monitor of the ROM, in niceemu
 test-monitor: $(BUILD)/CAR.BIN

@@ -4,10 +4,10 @@
 straight 200
   post both 8 every 40 from 20
   tree left 15 every 48 from 30
-  tree right 18 every 64 from 10
+  pine right 18 every 64 from 10
 right 60 over 140 climb 5
   chevron left 9.5 every 20 from 20
-  tree right 14 every 40
+  pine right 14 every 40
 straight 120 climb 9
   tree both 12 every 24
 left 40 over 100
@@ -16,7 +16,7 @@ left 40 over 100
   sign left 10 from 60
 straight 140 climb -11       # over the crest
   tree left 11 every 20
-  tree right 13 every 28
+  pine right 13 every 28
   post both 8 every 40
 right 90 over 140
   chevron left 9.5 every 16 from 16
@@ -24,7 +24,7 @@ straight auto
   checkpoint
   post both 8 every 50 from 20
   tree left 14 every 40
-  tree right 16 every 56 from 20
+  pine right 16 every 56 from 20
   sign right 10 from 120
 right 110 over 150 climb -3
   chevron left 9.5 every 16 from 16
@@ -32,9 +32,9 @@ straight 80 climb 6
   tree both 12 every 24
 left 60 over 140
   chevron right 9.5 every 20 from 20
-  tree left 15 every 32
+  pine left 15 every 32
 straight 80 climb -8         # a second crest, after a bend
-  tree both 11 every 20
+  pine both 11 every 20
 right 100 over 220 climb 2
   checkpoint
   chevron left 9.5 every 20 from 20

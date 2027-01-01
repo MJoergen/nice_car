@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
-"""Draws the player's car, and cuts it into images of 32 by 32 pixels.
+"""Draws the player's car and what stands beside the road, and cuts them into images
+of 32 by 32 pixels.
 
-    python3 art.py [--header FILE.h] [--sheet FILE.png]
+    python3 art.py [--header FILE.h] [--sheet FILE.png] [--roadside FILE.h]
 
 A frame is the car as the camera of the game sees it, turned by some degrees.
 The header has the images, with one palette for all of them, and for each frame
@@ -14,6 +15,9 @@ An image is packed: 4 words with a bit for each of its 128 words, the first in
 bit 31, which is 1 if the word differs from the one above it, and then these, as
 their numbers in a table of all the words there are. Two numbers of 16 bits make
 a word, the first in the high half.
+
+The header of the roadside has a few pictures of each object, each at some pixels to
+a metre, and their images as they are, as all of them stay loaded.
 """
 import argparse
 import os
@@ -25,6 +29,7 @@ from PIL import Image
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(HERE, "..", "art"))
 import car  # noqa: E402
+import roadside  # noqa: E402
 
 TILE = 32
 MOST = 128
@@ -83,11 +88,60 @@ def pack(t, table):
     return bits + [a << 16 | b for a, b in zip(n[::2], n[1::2])]
 
 
+HAZE = (0xB8, 0xD8, 0xF0)           # as in tools/tables.py
+HAZES = (0, 0.25, 0.5, 0.72)        # the parts of it in the palettes, from near to far
+
+
+def write_roadside(path):
+    images, seen, tiles, pictures, most = [], {}, [], [], 0
+    for kind, (_, sizes) in roadside.KINDS.items():
+        for pixels in sizes:
+            a = roadside.picture(kind, pixels)
+            t = cut(a, a.shape[1] // 2, a.shape[0], images, seen)
+            pictures.append((len(tiles), len(t), round(pixels * 65536)))
+            tiles += t
+            most = max(most, len(t))
+    levels = {len(sizes) for _, sizes in roadside.KINDS.values()}
+    if len(levels) != 1:
+        sys.exit("the kinds beside the road differ in their number of sizes")
+    words = [sum(int(t[r, c + k]) << 28 - 4 * k for k in range(8))
+             for t in images for r in range(TILE) for c in range(0, TILE, 8)]
+    lines = ["// Written by tools/art.py.", "", f"#define OBJECT_IMAGES {len(images)}",
+             f"#define OBJECT_SIZES {levels.pop()}", f"#define OBJECT_HAZES {len(HAZES)}", "",
+             "// A palette for all of the kinds, in each haze",
+             "static const unsigned object_palettes[OBJECT_HAZES][16] = {"]
+    for h in HAZES:
+        mixed = [tuple(round(a + (b - a) * h) for a, b in zip(c, HAZE)) for c in roadside.COLORS]
+        lines.append("    { 0, " + ", ".join("0x%02X%02X%02X" % c for c in mixed) + " },")
+    lines += ["};", "// The pictures of each kind, from the largest: the first tile, how many, and the pixels",
+              "// to a metre. Their point on the ground is at 0, 0 of the tiles.",
+              "static const Picture object_pictures[THING_KINDS][OBJECT_SIZES] = {"]
+    each = len(pictures) // len(roadside.KINDS)
+    for i, kind in enumerate(roadside.KINDS):
+        lines.append(f"    [THING_{kind.upper()}] = {{ "
+                     + ", ".join("{ %d, %d, %d }" % p for p in pictures[i * each:(i + 1) * each]) + " },")
+    lines += ["};", "// Whether the right side of the road has it turned over",
+              "static const uint8_t object_mirror[THING_KINDS] = { "
+              + ", ".join(f"[THING_{k.upper()}] = {int(k in roadside.MIRROR)}" for k in roadside.KINDS) + " };",
+              f"static const Tile object_tiles[{len(tiles)}] = {{"]
+    lines += ["    " + " ".join("{ %d, %d, %d, %d }," % t for t in tiles[i:i + 6]) for i in range(0, len(tiles), 6)]
+    lines += ["};", "static const unsigned object_words[OBJECT_IMAGES * 128] = {"]
+    lines += ["    " + " ".join("0x%08X," % w for w in words[i:i + 8]) for i in range(0, len(words), 8)]
+    with open(path, "w", encoding="utf-8") as f:
+        f.write("\n".join(lines + ["};", ""]))
+    print(f"beside the road: {len(pictures)} pictures, {len(images)} images, at most {most} sprites each")
+
+
 def main():
     p = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     p.add_argument("--header")
     p.add_argument("--sheet")
+    p.add_argument("--roadside")
     o = p.parse_args()
+    if o.roadside:
+        write_roadside(o.roadside)
+    if not (o.header or o.sheet):
+        return
     frames = [car.frame(d) for d in car.DEGREES]
     palette = palette_of(frames)
     packed, starts, counts, cuts, sheet, table = [], [], [], [], [], {}

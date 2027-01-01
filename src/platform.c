@@ -15,6 +15,13 @@ int platform_start(const uint32_t *palette)
 {
     if (!nice_keys_present())
         return 0;
+    // A system without the sizes does not keep them.
+    unsigned sizes = SPRITE_MOST * (SPRITE_WIDTH | SPRITE_HEIGHT);
+    nice_poke(NICE_SPRITES + 1, sizes);
+    if (nice_peek(NICE_SPRITES + 1) != sizes) {
+        nice_poke(NICE_SPRITES + 1, 0);
+        return 0;
+    }
     for (int i = 0; i < SPRITES; i++)
         nice_sprite_hide(i);
     for (unsigned i = 0; i < 16; i++)
