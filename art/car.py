@@ -14,7 +14,9 @@ HEIGHT = 3.1       # metres over the road
 BEHIND = 6.1       # metres behind the middle of the car
 MIDDLE = 2.2       # the middle of the car, from its rear bumper
 
-DEGREES = (0, 6, 13, 22)
+# Close together where the car is most of the time: a bend that it holds turns it
+# by 6 degrees at most, and a slide by more.
+DEGREES = tuple(i / 2 for i in range(21)) + (11, 12, 13, 14, 15, 16, 17, 18, 19, 20.5, 22)
 RED, DARK, GLASS, WHITE = (214, 32, 36), (34, 34, 42), (52, 74, 106), (226, 222, 210)
 LAMPS_OFF = ((150, 16, 22), (118, 12, 18))
 LAMPS_ON = ((255, 84, 60), (255, 40, 30))

@@ -4,8 +4,8 @@ How nice_car, a car racing game for the MEGA65 under NiceMonMEGA65, is to be bui
 the architecture, and the stages. [README.md](README.md) has the design, with its measurements and
 its reasons, which this plan does not repeat.
 
-This is a draft of 2026-12-31. [V0.1](#v01-the-drive) is written, and its tests pass on the PC and in
-niceemu. It has not run on a board, and no person has judged how it drives.
+This is a draft of 2026-12-31. [V0.1](#v01-the-drive) is written, and its tests pass on the PC, in
+niceemu, and on an R6. No person has judged how it drives.
 
 ## Decisions
 
@@ -25,7 +25,7 @@ Taken by 2026-12-31.
 | Sound | The music is "Storm Drive" ([#1](https://github.com/MJoergen/nice_car/issues/1)), a player on the FM synthesizer. The engine and the tires take two of its eight channels. | It exists, in C, and leaves the sample player free. |
 | Art | Scripts in Python draw every image, as they draw the mock-ups. | One description gives each size of an object, and a change of the palette or of a size is a new run. |
 | Split screen | It stays a feature. The renderer's call names its part of the picture from the first version. | Cheap now, and a change of every drawing routine later. |
-| HUD | The place, the lap and the times, the speed, and a small map of the whole circuit, as in the [mock-up](README.md#mock-ups) of the day race. It is drawn into the picture, and not made of sprites. | The images of the sprites are the scarce resource, and the pixels of a HUD cost little ([The HUD](#the-hud)). |
+| HUD | The place, the lap and the times, the speed, a compass, and a small map of the whole circuit, as in the [mock-up](README.md#mock-ups) of the day race. It is drawn into the picture, and not made of sprites. | The images of the sprites are the scarce resource, and the pixels of a HUD cost little ([The HUD](#the-hud)). |
 | Tracks | Made up, and built by a tool on the PC from a description. A circuit closes. Plain circuits first, and [bridges, crossings, and forks](README.md#bridges-crossings-and-forks) later, which the code allows for from the first version. | Rule 1 of the five: a track that closes can be drawn in true 3D too. A step along the track through one function costs nothing now, and a change of every loop later. |
 | Tuning | The handling is tuned in the window of niceemu, by `make play`, and confirmed on the R6. | From nice_cpu V4.2 the window shows the game in real time ([nice_cpu#263](https://github.com/MJoergen/nice_cpu/issues/263)), and the R6 is shared with other work. |
 
@@ -83,11 +83,10 @@ The PC needs:
     tools/art.py        the scripts' pictures -> images of 32×32 pixels, palettes, and their table
     tools/tables.py     the sine, the tire, the colors with their dither, and the glyphs
     tools/drive.py      a recorded drive -> C, or a file of keys for niceemu
-    tools/board.py      the game on the board, for its tests (not written yet)
     tests/              tests in Python, and the recorded drives that they play
     bench/              the benchmarks, as they are
     doc/                the texture port's specification, and the mock-ups
-    Makefile            test, cycles, emu, play, load, record; card and board-test are to come
+    Makefile            test, cycles, emu, play, load, board-test, record; card is to come
 
 ## Architecture
 
@@ -210,6 +209,7 @@ darken the picture by dithering:
 | The lap, the time, and the best time | Top, in the middle | V0.2 |
 | The speed, the gear, and the revolutions | Bottom right | V0.2 |
 | A small map of the whole circuit, with a dot at the place of the car | Top right | V0.2 |
+| A compass, a round dial with a needle, that shows the direction in which the car drives. It is not in the mock-up | By the map, whose north is up, so the two agree; to be settled by eye | V0.2 |
 | The place in the race, and the dots of the other cars on the map | Top left, and on the map | V0.4 |
 
 - **It is drawn into the picture**, after the renderer, in each frame, as the renderer draws all of
@@ -312,22 +312,26 @@ It records, on 2026-12-31:
 
 | What | Value |
 |---|---|
-| The slowest of 223 frames along the drive, by `make cycles` | 52.8 % of a frame: 0.706 million cycles for the drawing, 0.171 million for the sprites and the copy, and 3100 for the physics |
-| The program and its memory, under the monitor | 86592 words, of which the picture takes 40960 and the mountains 8192. A program has 120K |
-| The car | 4 frames, 0, 6, 13, and 22 degrees, at the picture's size: 101 images, and up to 32 sprites |
+| The slowest of 223 frames along the drive, by `make cycles` | 64.0 % of a frame: 0.892 million cycles for the drawing, with the loading of the car's images, 0.171 million for the sprites and the copy, and 3100 for the physics |
+| The program and its memory, under the monitor | 96186 words, of which the picture takes 40960 and the mountains 8192. A program has 120K |
+| The car | 32 frames, each half degree from 0 to 10 and then some each degree to 22, at the picture's size: 836 images, packed into 20643 words. Two frames, of up to 32 images and 32 sprites, are loaded |
 | The handling | 0 to 100 km/h in 3.5 s, a top speed of 257 km/h, 39 m to stop from 108 km/h, 1.25 g in a turn |
 | The circuit | 2528 m, with 16 m of height and two crests. The driver of the recording takes 1:08.6 |
 
-- **The car takes 101 of the 128 images**, so V0.2 has to load the car's images as it turns, or to
-  magnify it, before anything stands beside the road.
+- **The car's images are loaded as it turns**, into the half of 64 images that the display does not
+  show. A first version had 4 frames, all loaded, and on the R6 the car was seen to jump between
+  them: in a bend it is turned by 6 degrees at most, so the small angles need the most frames. 64
+  images are left for what stands beside the road.
 - **A key asks for a slip angle** of the front tires, just under the peak of their grip, and the
   wheels follow a slide by themselves. A first version, where a key set the angle of the wheels,
   spun at 130 km/h and did not recover.
 - **The drive is recorded by a driver in the program** (`make record`): two laps, then onto the
   grass, a stop, and back. A person's drive can take its place.
 
-Left to do, once the R6 is free: the recorded drive on it, with the 10 minutes that miss no frame,
-which needs `make board-test`, and a person who drives.
+On the R6, on 2027-01-01, by `make board-test`: the drive, over and over for 10 minutes, was in the
+state of the PC at each of the 600 seconds, and none of the 36000 frames was missed.
+
+Left to do: a person who drives.
 
 ### V0.2: the roadside
 
@@ -340,7 +344,7 @@ What stands beside the road, and what shows the race.
 - **Magnified or not.** The scripts draw the objects both ways, and the choice is made by eye on
   the R6. It sets how many sprites and images a scene takes.
 - **The [HUD](#the-hud):** the lap and the times, the speed, the gear, and the revolutions, and the
-  small map of the circuit with the car's dot, each under its mask.
+  small map of the circuit with the car's dot, and the compass, each under its mask.
 - **The rest of the physics:** weight transfer, the handbrake on Space, and collisions with the
   objects, which cost speed and turn the car.
 - **The laps:** a start line, and checkpoints, so that a lap counts only if it is driven.
@@ -400,8 +404,11 @@ after V0.7.
 | The track | `tools/track.py` on tracks that close and on tracks that do not |
 | The art | `tools/art.py`: each image has at most 15 colors, and the busiest frame of the drive has at most 128 sprites and 128 images |
 
-`make board-test` runs on the R6. It loads the game, plays the recorded drive as keys that the
-debug link holds, and reads back the state and the count of frames missed.
+`make board-test ETH=IP` runs on the R6. A build of the game that has the recorded drive in it
+plays it over and over for 10 minutes, and prints the state of each second and the count of frames
+missed. The link could not hold the keys of the drive: it changes them only while the core is
+paused, which misses frames. It holds them for a second test, in which the game itself starts,
+drives, and goes back to BASIC.
 
 `make play` loads the game into the board for a person. What only eyes and ears can judge has a
 list in each stage: the handling, the mask, the look of the sprites, and the sound.

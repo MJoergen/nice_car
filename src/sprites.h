@@ -18,7 +18,9 @@ typedef struct {
 extern Sprites sprites;
 
 int car_image(Angle turn); // the frame that is nearest to a turn to the right
-void sprites_setup(void);  // loads the images and the colors
+void sprites_setup(void);  // loads the colors
+// Each call is for a frame of the display of its own: it loads images in place of
+// those of the call before the last one.
 void sprites_prepare(const Shown *shown, int count);
 void sprites_show(int braking); // writes the words, right after the frame counter counts
 

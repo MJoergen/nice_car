@@ -10,9 +10,9 @@ PLAYED = 840
 
 ROM = $(NICEMON)/build/rom.bin
 
-.PHONY: test-monitor test-track test-physics test-state $(STARTS:%=test-game-%) $(PARTS:%=test-pictures-%)
+.PHONY: test-monitor test-driven test-track test-physics test-state $(STARTS:%=test-game-%) $(PARTS:%=test-pictures-%)
 
-test: test-monitor test-track test-physics test-state $(STARTS:%=test-game-%) $(PARTS:%=test-pictures-%)
+test: test-monitor test-driven test-track test-physics test-state $(STARTS:%=test-game-%) $(PARTS:%=test-pictures-%)
 	@echo "all tests passed"
 
 test-track:
@@ -58,6 +58,18 @@ $(STARTS:%=test-game-%): test-game-%: $(BUILD)/report.bin $(BUILD)/state.pc test
 test-monitor: $(BUILD)/CAR.BIN
 	@test -e $(ROM) || { echo "FAIL no $(ROM), which NiceMonMEGA65's make builds"; exit 1; }
 	@$(PYTHON) tests/test_monitor.py $(EMU) $(NICEMON) $(ROM) $<
+
+# What make board-test runs, for some seconds and in niceemu, whose frames
+# missed do not count, as it does not keep a board's pace here
+test-driven: $(BUILD)/driven.bin $(BUILD)/state.pc
+	@$(PYTHON) tests/test_board.py --emu $(EMU) --rom $(ROM) $(NICEMON) $< $(BUILD)/state.pc 2
+
+# On a board: the drive, for 10 minutes, and then the game with its keys. It
+# replaces the program that runs there, and leaves the card alone.
+BOARD_SECONDS ?= 600
+board-test: $(BUILD)/driven.bin $(BUILD)/CAR.BIN $(BUILD)/state.pc
+	@$(PYTHON) tests/test_board.py $(BOARDLINK) $(NICEMON) $< $(BUILD)/state.pc $(BOARD_SECONDS)
+	@$(PYTHON) tests/test_monitor.py $(BOARDLINK) $(NICEMON) $(BUILD)/CAR.BIN
 
 cycles: $(BUILD)/replay $(BUILD)/replay.bin
 	@$(PYTHON) tests/cycles.py $(EMU) $(NICE_CPU)/bench/pipecycles.py $(BUILD)

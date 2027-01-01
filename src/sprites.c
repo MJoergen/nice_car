@@ -6,6 +6,9 @@ typedef struct { int16_t x, y; uint8_t image, mirror; } Tile;
 Sprites sprites;
 static int before;      // the sprites that the display shows now
 static int lamps = -1;
+// The car has two places for the images of a frame. The display shows the one
+// that was used last, so a new frame goes to the other.
+static int held[2], place;
 
 int car_image(Angle turn)
 {
@@ -16,10 +19,44 @@ int car_image(Angle turn)
     return best && t < 0 ? best | IMAGE_LEFT : best;
 }
 
+static void load(int frame, int first)
+{
+    const unsigned *from = car_packed + car_starts[frame];
+    for (int i = 0; i < car_image_counts[frame]; i++) {
+        unsigned words[4 + 128] = { 0 }, *to = words + 4; // a row of 0 above
+        const unsigned *differs = from;
+        unsigned numbers = 0;
+        int odd = 0;
+        from += 4;
+        for (int k = 0; k < 4; k++)
+            for (unsigned bits = differs[k], n = 0; n < 32; n++, bits <<= 1, to++) {
+                if (!(bits >> 31)) {
+                    *to = to[-4];
+                    continue;
+                }
+                numbers = odd ? numbers << 16 : *from++;
+                odd ^= 1;
+                *to = car_words[numbers >> 16];
+            }
+        platform_image(first + i, words + 4);
+    }
+}
+
+// The first image of a frame of the car, which is loaded if need be
+static int car_first(int frame)
+{
+    if (held[place] != frame) {
+        place ^= 1;
+        if (held[place] != frame)
+            load(frame, place * CAR_IMAGES);
+        held[place] = frame;
+    }
+    return place * CAR_IMAGES;
+}
+
 void sprites_setup(void)
 {
-    for (int i = 0; i < CAR_IMAGES; i++)
-        platform_image(i, car_images[i]);
+    held[0] = held[1] = -1, place = 0;
     for (int i = 0; i < SPRITES; i++)
         platform_colors(i, car_palette);
     before = 0, lamps = -1;
@@ -33,6 +70,7 @@ void sprites_prepare(const Shown *shown, int count)
     sprites.asked = 0;
     for (int i = 0; i < count; i++) {
         int frame = shown[i].image & 0xFF, left = shown[i].image & IMAGE_LEFT;
+        int first = car_first(frame);
         for (int k = 0; k < car_counts[frame]; k++) {
             const Tile *t = &car_tiles[frame][k];
             int x = shown[i].x + (left ? -t->x - 32 : t->x), y = shown[i].y + t->y;
@@ -40,7 +78,7 @@ void sprites_prepare(const Shown *shown, int count)
             if (n == SPRITES)
                 continue;
             sprites.place[n] = (uint32_t)y << 16 | (x & 0xFFFF);
-            sprites.control[n++] = SPRITE_SHOWN | t->image |
+            sprites.control[n++] = SPRITE_SHOWN | (uint32_t)(first + t->image) |
                                    (!t->mirror != !left ? SPRITE_MIRROR : 0);
         }
     }

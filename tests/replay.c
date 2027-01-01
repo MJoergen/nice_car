@@ -14,7 +14,7 @@
 #include <stdlib.h>
 #include "game.h"
 #include "tables_ink.h"
-#include "drive.h"
+#include "drive_keys.h"
 
 #ifdef __wasm__
 #include <nice.h>
@@ -25,17 +25,6 @@
 
 static uint32_t picture[PICTURE_ROW * PICTURE_H];
 static Game game;
-
-// The keys of a step: the drive is runs of steps with the same keys
-static unsigned keys_at(int step)
-{
-    static int run, end = -1;
-    if (end < 0 || step == 0)
-        run = 0, end = drive_runs[0][0];
-    while (step >= end && run + 1 < DRIVE_RUNS)
-        end += drive_runs[++run][0];
-    return step < end ? drive_runs[run][1] : 0;
-}
 
 static uint32_t mix(uint32_t h, const uint32_t *w, int n)
 {
