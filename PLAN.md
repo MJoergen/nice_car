@@ -4,8 +4,8 @@ How nice_car, a car racing game for the MEGA65 under NiceMonMEGA65, is to be bui
 the architecture, and the stages. [README.md](README.md) has the design, with its measurements and
 its reasons, which this plan does not repeat.
 
-This is a draft of 2026-12-31. [V0.1](#v01-the-drive) is written, and its tests pass on the PC, in
-niceemu, and on an R6. No person has judged how it drives.
+This is a draft of 2026-12-31. [V0.1](#v01-the-drive) is done, on 2027-01-01: its tests pass on the
+PC, in niceemu, and on an R6, where a person has driven it.
 
 ## Decisions
 
@@ -335,8 +335,6 @@ It records, on 2026-12-31:
 
 On the R6, on 2027-01-01, by `make board-test`: the drive, over and over for 10 minutes, was in the
 state of the PC at each of the 600 seconds, and none of the 36000 frames was missed.
-
-Left to do: a person who drives.
 
 ### V0.2: the roadside
 
